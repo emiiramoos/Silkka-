@@ -1,0 +1,15 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: Inter, system-ui, sans-serif;
+  --font-display: Saira, Inter, sans-serif;
+  --color-acento: #00a3ff;
+  --color-acento-oscuro: #0084cf;
+  --color-tinta: #0b0b0c;
+  --color-fondo: #f3f3f1;
+}
+
+body { background: var(--color-fondo); color: #141414; -webkit-font-smoothing: antialiased; }
+h1, h2, h3 { font-family: var(--font-display); }
+:focus-visible { outline: 2px solid var(--color-acento); outline-offset: 2px; }
+input, select, textarea { font-size: 16px; }

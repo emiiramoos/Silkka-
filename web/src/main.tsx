@@ -1,0 +1,79 @@
+import { StrictMode, createContext, useContext, useEffect, useState } from 'react';
+import { createRoot } from 'react-dom/client';
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import '@fontsource/inter/400.css';
+import '@fontsource/inter/500.css';
+import '@fontsource/inter/600.css';
+import '@fontsource/saira/500.css';
+import '@fontsource/saira/600.css';
+import '@fontsource/saira/700.css';
+import '@fontsource/saira/700-italic.css';
+import './index.css';
+import { api } from './api.ts';
+import { Cargando, ProveedorAvisos } from './components/ui.tsx';
+import { Marco } from './components/Marco.tsx';
+import { Entrar } from './pages/Entrar.tsx';
+import { Inicio } from './pages/Inicio.tsx';
+import { Cotizaciones } from './pages/Cotizaciones.tsx';
+import { DetalleCotizacion } from './pages/DetalleCotizacion.tsx';
+import { EditorCotizacion } from './pages/EditorCotizacion.tsx';
+import { Clientes, DetalleCliente } from './pages/Clientes.tsx';
+import { Equipo } from './pages/Equipo.tsx';
+
+export interface Yo {
+  id: number;
+  nombre: string;
+  email: string;
+  rol: 'dueno' | 'equipo';
+}
+const CtxYo = createContext<Yo | null>(null);
+export const useYo = () => useContext(CtxYo)!;
+
+function App() {
+  const [yo, setYo] = useState<Yo | null | undefined>(undefined);
+  const [necesitaConfigurar, setNecesitaConfigurar] = useState(false);
+
+  const cargar = async () => {
+    const e = await api<{ necesitaConfigurar: boolean }>('/estado');
+    setNecesitaConfigurar(e.necesitaConfigurar);
+    if (e.necesitaConfigurar) return setYo(null);
+    setYo(await api<Yo>('/yo').catch(() => null));
+  };
+  useEffect(() => {
+    cargar();
+    const fin = () => setYo(null);
+    window.addEventListener('sesion-terminada', fin);
+    return () => window.removeEventListener('sesion-terminada', fin);
+  }, []);
+
+  if (yo === undefined) return <Cargando />;
+  if (!yo) return <Entrar configurar={necesitaConfigurar} alEntrar={cargar} />;
+
+  return (
+    <CtxYo.Provider value={yo}>
+      <Marco>
+        <Routes>
+          <Route path="/" element={<Inicio />} />
+          <Route path="/cotizaciones" element={<Cotizaciones />} />
+          <Route path="/cotizaciones/nueva" element={<EditorCotizacion />} />
+          <Route path="/cotizaciones/:id" element={<DetalleCotizacion />} />
+          <Route path="/cotizaciones/:id/editar" element={<EditorCotizacion />} />
+          <Route path="/clientes" element={<Clientes />} />
+          <Route path="/clientes/:id" element={<DetalleCliente />} />
+          <Route path="/equipo" element={<Equipo />} />
+          <Route path="*" element={<Navigate to="/" />} />
+        </Routes>
+      </Marco>
+    </CtxYo.Provider>
+  );
+}
+
+createRoot(document.getElementById('root')!).render(
+  <StrictMode>
+    <BrowserRouter>
+      <ProveedorAvisos>
+        <App />
+      </ProveedorAvisos>
+    </BrowserRouter>
+  </StrictMode>,
+);

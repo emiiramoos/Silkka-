@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { UserPlus, ShieldCheck, User } from 'lucide-react';
+import { UserPlus, ShieldCheck, User, Bot } from 'lucide-react';
 import { api } from '../api.ts';
 import { useYo } from '../main.tsx';
 import { Boton, Campo, Cargando, ErrorCarga, Tarjeta, TituloPagina, claseInput, cx, useAviso } from '../components/ui.tsx';
@@ -40,12 +40,9 @@ export function Equipo() {
   return (
     <div className="flex flex-col gap-5">
       <TituloPagina sub="Quién puede entrar al sistema y qué puede hacer.">Equipo</TituloPagina>
-      <Tarjeta titulo="Roles">
-        <p>Dueño: trabaja con todas las cotizaciones y clientes, administra usuarios y da visto bueno a las del agente.</p>
-        <p>Equipo: ve todas las cotizaciones y clientes; crea, edita, envía y registra pagos, No aprobada o Error.</p>
-        <p>Agente de IA: crea cotizaciones desde WhatsApp que requieren visto bueno del dueño; no entra a la web.</p>
-        <p>Las cotizaciones que crea el Asistente de IA necesitan el visto bueno del dueño antes de enviarse.</p>
-      </Tarjeta>
+      <div className="grid grid-cols-3 gap-2 sm:gap-3" aria-label="Roles">
+        {[{ nombre: 'Dueño', Icono: ShieldCheck, texto: 'Administra y da visto bueno al agente.' }, { nombre: 'Equipo', Icono: User, texto: 'Cotiza, envía y registra pagos.' }, { nombre: 'Agente de IA', Icono: Bot, texto: 'Crea desde WhatsApp; requiere visto bueno.' }].map(({ nombre, Icono, texto }) => <Tarjeta key={nombre} className="p-3 md:p-4"><Icono className="mb-2 size-5 text-acento-texto" /><h2 className="font-sans text-sm font-semibold">{nombre}</h2><p className="mt-1 text-xs text-neutral-500">{texto}</p></Tarjeta>)}
+      </div>
       {esDueno && edicion && <Tarjeta titulo={edicion.tipo === 'nombre' ? 'Cambiar nombre visible' : 'Restablecer contraseña'}>
         <Campo etiqueta={edicion.tipo === 'nombre' ? 'Nombre' : 'Contraseña temporal (mínimo 8 caracteres)'}>
           <input className={claseInput} type={edicion.tipo === 'password' ? 'password' : 'text'} value={edicion.valor} onChange={e => setEdicion({...edicion,valor:e.target.value})} />
@@ -61,27 +58,27 @@ export function Equipo() {
           } catch(e) { avisar((e as Error).message,'error'); }
         }}>Guardar</Boton><Boton onClick={() => setEdicion(null)}>Cancelar</Boton>
       </Tarjeta>}
-      <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_380px]">
+      <div className="grid gap-5 2xl:grid-cols-[minmax(0,1fr)_340px]">
         <Tarjeta titulo="Quién tiene acceso">
           <ul className="flex flex-col divide-y divide-neutral-100">
             {miembros.map((m) => (
-              <li key={m.id} className={cx('flex items-center gap-3 py-3', !m.activo && 'opacity-50')}>
-                <span className={cx('grid size-10 place-items-center rounded-full', m.rol === 'dueno' ? 'bg-tinta text-white' : 'bg-neutral-100 text-neutral-600')}>
+              <li key={m.id} className={cx('grid min-w-0 grid-cols-[40px_minmax(0,1fr)] items-start gap-3 py-3 xl:grid-cols-[40px_minmax(0,1fr)_auto]', !m.activo && 'opacity-50')}>
+                <span className={cx('grid size-10 shrink-0 place-items-center rounded-full', m.rol === 'dueno' ? 'bg-tinta text-white' : 'bg-neutral-100 text-neutral-600')}>
                   {m.rol === 'dueno' ? <ShieldCheck className="size-5" /> : <User className="size-5" />}
                 </span>
                 <div className="min-w-0 flex-1">
                   <div className="font-medium">
                     {m.nombre} {m.id === yo.id && <span className="text-xs text-neutral-500">(tú)</span>}
                   </div>
-                  <div className="truncate text-sm text-neutral-500">
-                    {m.rol !== 'agente' && m.email + ' · '}{m.rol === 'dueno' ? 'Dueño' : m.rol === 'agente' ? 'Agente de IA' : 'Equipo'}
-                    {!m.activo && ' · sin acceso'}
-                  </div>
+                  {m.rol !== 'agente' && <div className="text-sm text-neutral-500 [overflow-wrap:anywhere]">{m.email}</div>}
+                  <span className="mt-1 inline-flex rounded-full bg-acento-claro px-2 py-0.5 text-xs font-medium text-acento-texto">{m.rol === 'dueno' ? 'Dueño' : m.rol === 'agente' ? 'Agente de IA' : 'Equipo'}</span>
+                  {!m.activo && <span className="ml-2 text-xs text-neutral-500">Sin acceso</span>}
+
                 </div>
-                {esDueno && <div className="flex flex-wrap gap-2">
+                <div className="col-span-2 flex flex-wrap gap-2 xl:col-span-1 xl:max-w-sm xl:justify-end">{esDueno && <>
                   <Boton onClick={() => setEdicion({id:m.id,tipo:'nombre',valor:m.nombre})}>Cambiar nombre</Boton>
                   {m.rol !== 'agente' && <Boton onClick={() => setEdicion({id:m.id,tipo:'password',valor:''})}>Restablecer contraseña</Boton>}
-                </div>}
+                </>}
                 {esDueno && m.id !== yo.id && (
                   <Boton
                     variante={m.activo ? 'peligro' : 'secundario'}
@@ -98,6 +95,7 @@ export function Equipo() {
                     {m.activo ? 'Quitar acceso' : 'Dar acceso'}
                   </Boton>
                 )}
+                </div>
               </li>
             ))}
           </ul>

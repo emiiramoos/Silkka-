@@ -44,7 +44,7 @@ export function Boton({
 
 export function Campo({ etiqueta, ayuda, error, children, className }: { etiqueta: string; ayuda?: string; error?: string; children: ReactNode; className?: string }) {
   return (
-    <label className={cx('block', className)} data-error={error ? '' : undefined}>
+    <label className={cx('block min-w-0', className)} data-error={error ? '' : undefined}>
       <span className="text-sm font-medium text-neutral-700">{etiqueta}</span>
       <div className="mt-1">{children}</div>
       {ayuda && !error && <span className="mt-1 block text-xs text-neutral-500">{ayuda}</span>}
@@ -59,7 +59,7 @@ export function Campo({ etiqueta, ayuda, error, children, className }: { etiquet
 }
 
 export const claseInput =
-  'w-full min-h-11 rounded-xl border border-neutral-300 bg-white px-3 py-2 text-[16px] outline-none focus:border-acento focus:ring-2 focus:ring-acento/20 placeholder:text-neutral-400 aria-[invalid=true]:border-red-400 aria-[invalid=true]:ring-red-100';
+  'w-full min-w-0 min-h-11 rounded-xl border border-neutral-300 bg-white px-3 py-2 text-[16px] outline-none focus:border-acento focus:ring-2 focus:ring-acento/20 placeholder:text-neutral-400 aria-[invalid=true]:border-red-400 aria-[invalid=true]:ring-red-100';
 
 const COLOR_ESTADO: Record<Estado, string> = {
   espera:'bg-amber-100 text-amber-800 ring-amber-200', aprobada:'bg-emerald-100 text-emerald-800 ring-emerald-200',
@@ -81,9 +81,9 @@ export function EstadoEtiqueta({ estado, grande }: { estado: Estado; grande?: bo
 
 export function Tarjeta({ titulo, accion, children, className }: { titulo?: ReactNode; accion?: ReactNode; children: ReactNode; className?: string }) {
   return (
-    <section className={cx('rounded-xl border border-neutral-200 bg-white p-4 md:p-5', className)}>
+    <section className={cx('min-w-0 rounded-xl border border-neutral-200 bg-white p-4 md:p-5', className)}>
       {(titulo || accion) && (
-        <div className="mb-3 flex items-center justify-between gap-3">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
           {titulo && <h2 className="font-sans text-base font-semibold">{titulo}</h2>}
           {accion}
         </div>
@@ -235,3 +235,8 @@ export function haceCuanto(s: string) {
 }
 export const fechaLarga = (s: string) =>
   aFecha(s).toLocaleString('es-MX', { day: 'numeric', month: 'long', year: 'numeric', hour: 'numeric', minute: '2-digit' });
+
+export function fechaCorta(s: string) {
+  const fecha = /^\d{4}-\d{2}-\d{2}$/.test(s) ? new Date(`${s}T12:00:00`) : aFecha(s);
+  return fecha.toLocaleDateString('es-MX', { day: 'numeric', month: 'short', year: 'numeric' }).replace(/\./g, '');
+}

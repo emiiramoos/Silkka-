@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { ArrowLeft, Plus, Trash2, Save, AlertTriangle, Check } from 'lucide-react';
+import { ArrowLeft, Plus, Trash2, Save, AlertTriangle, Check, ChevronDown } from 'lucide-react';
 import { api } from '../api.ts';
 import { useYo } from '../main.tsx';
 import { aCentavos, aTextoPesos, calcularTotales, pesos } from '../../../src/shared/calculo.ts';
@@ -55,6 +55,7 @@ export function EditorCotizacion() {
   const [intentado, setIntentado] = useState(false);
 
   const [cliente, setCliente] = useState<ClienteEntrada>({ ...clienteVacio(), nombre:'' });
+  const [tallasAbiertas, setTallasAbiertas] = useState<Record<string, boolean>>({});
   const [productos, setProductos] = useState<ProdForm[]>([prodVacio()]);
   const [cargos, setCargos] = useState<CargoForm[]>([]);
   const [descuento, setDescuento] = useState('');
@@ -244,6 +245,7 @@ export function EditorCotizacion() {
               {productos.map((p, i) => {
                 const e = err.productos[i]!;
                 const precio = aCentavos(p.precio) ?? 0;
+                const mostrarTallas = !!e.tallas || (tallasAbiertas[p.id] ?? Object.values(p.tallas ?? {}).some(Boolean));
                 return (
                   <div key={p.id} className="rounded-xl border border-neutral-200 p-3 md:p-4">
                     <div className="mb-2 flex items-center justify-between">
@@ -273,20 +275,25 @@ export function EditorCotizacion() {
                           <span className="font-semibold tabular-nums">{pesos(precio * (Number(p.cantidad) || 0))}</span>
                         </div>
                       </div>
-                      <div className="grid grid-cols-3 gap-2">{Array.from(new Set(['CH','M','G','XG',...Object.keys(p.tallas ?? {})])).map(talla => <Campo key={talla} etiqueta={`Talla ${talla}`}><input className={claseInput} type="number" min="0" step="1" value={p.tallas?.[talla] ?? ''} onChange={ev => setP(i,{ tallas:{ ...p.tallas,[talla]:Math.max(0,Math.floor(Number(ev.target.value))) } })} /></Campo>)}</div>
-                      {p.tallas && sumaTallas(p) > 0 && (
-                        <div className={cx('rounded-lg px-3 py-2 text-sm', e.tallas ? 'bg-red-50 text-red-800' : 'bg-neutral-50 text-neutral-600')}>
-                          <span className="font-medium">Tallas:</span> {Object.entries(p.tallas).filter(([, n]) => n).map(([k, n]) => `${k} ${n}`).join(' · ')}
-                          {e.tallas && (
-                            <div className="mt-1 flex flex-wrap items-center gap-2">
-                              <span aria-invalid={!!ver(e.tallas)} tabIndex={-1} className="font-medium">{e.tallas}.</span>
-                              <button type="button" onClick={() => setP(i, { tallas: undefined })} className="cursor-pointer font-medium underline">
-                                Quitar el desglose de tallas
-                              </button>
+                      <div>
+                        <Boton type="button" variante="fantasma" className="max-w-full px-0 text-left whitespace-normal" aria-expanded={mostrarTallas} aria-controls={`tallas-${p.id}`} onClick={() => setTallasAbiertas(prev => ({ ...prev, [p.id]: !mostrarTallas }))} icono={<ChevronDown className={cx('size-4 shrink-0 transition-transform', mostrarTallas && 'rotate-180')} />}>Desglose por tallas (opcional)</Boton>
+                        <div id={`tallas-${p.id}`} hidden={!mostrarTallas} className="mt-2 space-y-2">
+                          <div className="grid grid-cols-3 gap-2">{Array.from(new Set(['CH','M','G','XG',...Object.keys(p.tallas ?? {})])).map(talla => <Campo key={talla} etiqueta={`Talla ${talla}`}><input className={claseInput} type="number" min="0" step="1" value={p.tallas?.[talla] ?? ''} onChange={ev => setP(i,{ tallas:{ ...p.tallas,[talla]:Math.max(0,Math.floor(Number(ev.target.value))) } })} /></Campo>)}</div>
+                          {p.tallas && sumaTallas(p) > 0 && (
+                            <div className={cx('rounded-lg px-3 py-2 text-sm', e.tallas ? 'bg-red-50 text-red-800' : 'bg-neutral-50 text-neutral-600')}>
+                              <span className="font-medium">Tallas:</span> {Object.entries(p.tallas).filter(([, n]) => n).map(([k, n]) => `${k} ${n}`).join(' · ')}
+                              {e.tallas && (
+                                <div className="mt-1 flex flex-wrap items-center gap-2">
+                                  <span aria-invalid={!!ver(e.tallas)} tabIndex={-1} className="font-medium">{e.tallas}.</span>
+                                  <button type="button" onClick={() => setP(i, { tallas: undefined })} className="cursor-pointer font-medium underline">
+                                    Quitar el desglose de tallas
+                                  </button>
+                                </div>
+                              )}
                             </div>
                           )}
                         </div>
-                      )}
+                      </div>
                       <div>
                         <span className="text-sm font-medium text-neutral-700" id={`tec-${p.id}`}>Técnicas</span>
                         <div className="mt-1.5 flex flex-wrap gap-2" role="group" aria-labelledby={`tec-${p.id}`}>

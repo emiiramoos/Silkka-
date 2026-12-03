@@ -4,7 +4,7 @@ import { Search, LayoutGrid, List, MessageCircle, FileText, Plus, SearchX, X } f
 import { api } from '../api.ts';
 import { pesos } from '../../../src/shared/calculo.ts';
 import { ESTADOS, ESTADO_INFO, ENVIO_INFO, ENVIOS, type Estado } from '../../../src/shared/tipos.ts';
-import { Boton, Cargando, ErrorCarga, EstadoEtiqueta, TituloPagina, Vacio, claseInput, cx, haceCuanto, PUNTO_ESTADO } from '../components/ui.tsx';
+import { Boton, Cargando, ErrorCarga, EstadoEtiqueta, TituloPagina, Vacio, claseEnlace, claseInput, cx, haceCuanto, PUNTO_ESTADO } from '../components/ui.tsx';
 import type { FilaCot } from './Inicio.tsx';
 
 const COLUMNAS = ESTADOS.map(e => ({ titulo:e === 'aprobada' ? 'Aprobadas' : e === 'no_aprobada' ? 'No aprobadas' : ESTADO_INFO[e].nombre, estados:[e], punto:PUNTO_ESTADO[e], vacio:'No hay cotizaciones aquí.' }));
@@ -104,7 +104,7 @@ export function Cotizaciones() {
   else if (verLista) cuerpo = <Lista filas={filtradas} />;
   else
     cuerpo = (
-      <div className="-mx-4 grid auto-cols-[minmax(200px,82vw)] grid-flow-col gap-3 overflow-x-auto px-4 pb-3 sm:auto-cols-[minmax(200px,1fr)] md:mx-0 md:px-0">
+      <div className="min-w-0 max-w-full grid auto-cols-[minmax(200px,82vw)] grid-flow-col gap-3 overflow-x-auto pb-3 sm:auto-cols-[minmax(200px,1fr)] md:mx-0 md:px-0">
         {COLUMNAS.filter((col) => !estado || col.estados.includes(estado)).map((col) => {
           const items = filtradas.filter((c) => col.estados.includes(c.estado));
           const suma = items.reduce((s, c) => s + c.total, 0);
@@ -129,7 +129,7 @@ export function Cotizaciones() {
     );
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex min-w-0 flex-col gap-4">
       <TituloPagina sub={todas ? `${filtradas.length} ${filtradas.length === 1 ? 'cotización' : 'cotizaciones'}${estado || q ? ' con este filtro' : ''}` : undefined}>
         Cotizaciones
       </TituloPagina>
@@ -169,7 +169,7 @@ export function Cotizaciones() {
         </div>
       </div>
 
-      <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 md:mx-0 md:flex-wrap md:px-0" role="group" aria-label="Filtrar por estado">
+      <div className="min-w-0 max-w-full flex gap-2 overflow-x-auto pb-1 md:mx-0 md:flex-wrap md:px-0" role="group" aria-label="Filtrar por estado">
         <Chip activo={!estado} onClick={() => setParams({})}>
           Todas <span className="opacity-60">{todas?.length ?? ''}</span>
         </Chip>
@@ -227,7 +227,7 @@ function TarjetaCot({ c }: { c: FilaCot }) {
       </div>
       <div className="mt-2 flex items-center justify-between gap-2 border-t border-neutral-100 pt-2 text-xs text-neutral-500">
         <span>{haceCuanto(c.actualizado)}</span>
-        {c.estado === 'error' && <EstadoEtiqueta estado={c.estado} />}
+        <EstadoEtiqueta estado={c.estado} />
       </div>
     </Link>
   );
@@ -236,7 +236,7 @@ function TarjetaCot({ c }: { c: FilaCot }) {
 function Lista({ filas }: { filas: FilaCot[] }) {
   return (
     <>
-      <div className="hidden overflow-hidden rounded-xl border border-neutral-200 bg-white md:block">
+      <div className="hidden overflow-x-auto rounded-xl border border-neutral-200 bg-white md:block">
         <table className="w-full text-sm">
           <thead className="bg-neutral-50 text-left text-xs text-neutral-500">
             <tr>
@@ -253,7 +253,7 @@ function Lista({ filas }: { filas: FilaCot[] }) {
               // La fila completa es clic; el folio es un enlace real para quien usa teclado
               <tr key={c.id} className="relative border-t border-neutral-100 hover:bg-neutral-50 has-[a:focus-visible]:bg-acento-claro">
                 <td className="px-4 py-3 font-medium whitespace-nowrap">
-                  <Link to={`/cotizaciones/${c.id}`} className="text-acento-texto outline-none after:absolute after:inset-0 hover:underline">
+                  <Link to={`/cotizaciones/${c.id}`} className={cx(claseEnlace, 'outline-none after:absolute after:inset-0')}>
                     {c.folio}
                   </Link>
                   {c.origen === 'whatsapp' && <MessageCircle className="ml-1.5 inline size-3.5 text-emerald-700" aria-label="Llegó por WhatsApp" />}

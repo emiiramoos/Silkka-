@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { Lock } from 'lucide-react';
+import { ArrowLeft, Download, MessageCircle, Lock } from 'lucide-react';
 import { api } from '../api.ts';
 import { useYo } from '../main.tsx';
 import { pesos, aCentavos } from '../../../src/shared/calculo.ts';
 import type { Contenido, Estado, Envio, ClienteEntrada, Totales, PagoEntrada } from '../../../src/shared/tipos.ts';
-import { Boton, Campo, Cargando, ErrorCarga, EstadoEtiqueta, Tarjeta, claseEnlace, claseInput, cx, fechaLarga, haceCuanto, useAviso, useCarga } from '../components/ui.tsx';
+import { Boton, Campo, Cargando, ErrorCarga, EstadoEtiqueta, Tarjeta, claseEnlace, claseInput, cx, fechaCorta, fechaLarga, haceCuanto, useAviso, useCarga } from '../components/ui.tsx';
 import { ClienteLectura } from '../components/DatosCliente.tsx';
 import { Progreso } from '../components/Progreso.tsx';
 export interface Cot {
@@ -63,34 +63,67 @@ export function DetalleCotizacion() {
   const saldo = c.totales.total-c.pagado;
   const tel = c.cliente.telefono.replace(/\D/g,'');
   const pdf = (v:number) => `/api/cotizaciones/${id}/pdf?v=${v}&descargar=1`;
-  const enviar = <div className="flex flex-wrap gap-2"><a href={pdf(c.version)}><Boton variante="primario">Descargar PDF</Boton></a>{tel && <a href={`https://wa.me/${tel.length === 10 ? '52'+tel : tel}?text=${encodeURIComponent(`Hola ${c.cliente.nombre}, te comparto tu cotización ${c.folio} de SILKKA.`)}`} target="_blank" rel="noreferrer"><Boton>Abrir WhatsApp</Boton></a>}{c.envio === 'lista' && <Boton cargando={ocupado} onClick={() => accion('enviar')}>Marcar como enviada</Boton>}</div>;
-  return <div className="flex flex-col gap-5">
-    <Link className={claseEnlace} to="/cotizaciones">Volver a cotizaciones</Link>
-    <div className="flex flex-wrap justify-between gap-3"><div><h1 className="font-display text-3xl font-bold">{c.cliente.empresaEvento || c.cliente.nombre}</h1><p>{c.folio} · versión {c.version}</p><p>Creó: {c.creadoNombre}</p><p>Atiende: {c.atiende}</p><EstadoEtiqueta estado={c.estado} /></div><strong className="text-2xl">{pesos(c.totales.total)}</strong></div>
-    <Tarjeta><Progreso estado={c.estado} envio={c.envio} /></Tarjeta>
-    {c.clienteTieneOtraVersion && <Tarjeta titulo="El cliente tiene otra versión" className="border-amber-200 bg-amber-50"><p>El cliente tiene la versión {c.clienteTieneOtraVersion.version} por {pesos(c.clienteTieneOtraVersion.total)}. Si pagó, se restaurará esa versión.</p><a className={claseEnlace} href={pdf(c.clienteTieneOtraVersion.version)}>Descargar la que tiene el cliente</a></Tarjeta>}
-    <Tarjeta titulo="Siguiente paso">
-      <div className="flex flex-col gap-3">
-        {c.estado === 'espera' && <>
-          {c.envio === 'revision' && <><p><Lock className="inline size-4" /> Falta visto bueno del dueño para descargar o enviar esta versión.</p>{yo.rol === 'dueno' && <Boton variante="primario" cargando={ocupado} onClick={() => accion('visto_bueno')}>Dar visto bueno · versión {c.version}</Boton>}</>}
-          {visto && enviar}
-          {(visto || c.versionEnviada) && <Boton variante="exito" onClick={() => abrir('aprobar')}>El cliente pagó (Aprobar)</Boton>}
-          <div className="flex flex-wrap gap-2"><Link to={`/cotizaciones/${id}/editar`}><Boton>Editar prendas y condiciones</Boton></Link><Boton onClick={() => abrir('no_aprobada')}>No aprobada</Boton><Boton variante="peligro" onClick={() => abrir('error')}>Marcar Error</Boton></div>
-        </>}
-        {c.estado === 'no_aprobada' && <><p>{c.motivo || 'El cliente no compró.'}</p><div className="flex gap-2"><Boton cargando={ocupado} onClick={() => accion('reabrir')}>Reabrir</Boton><Boton onClick={() => abrir('error')}>Marcar Error</Boton></div></>}
-        {c.estado === 'error' && <><p>Motivo: {c.motivo}</p><Link to={`/cotizaciones/nueva?desde=${id}`}><Boton variante="primario">Crear cotización corregida</Boton></Link></>}
-        {c.estado === 'aprobada' && <><p>Pedido confirmado. {saldo === 0 ? 'Pagada completa' : `Saldo pendiente: ${pesos(saldo)}`}</p>{saldo > 0 && <Boton variante="primario" onClick={() => abrir('pago')}>Registrar otro pago</Boton>}{visto && <a className={claseEnlace} href={pdf(c.version)}>Descargar PDF</a>}</>}
+  const revision = c.estado === 'espera' && c.envio === 'revision';
+  const paso = c.estado === 'error'
+    ? { titulo: 'Corrige la cotización', texto: 'Crea una nueva con los datos correctos.', tono: 'border-red-200 bg-red-50' }
+    : c.estado === 'no_aprobada'
+    ? { titulo: 'El cliente no compró', texto: 'Puedes reabrirla si cambia de opinión.', tono: 'border-neutral-200 bg-neutral-50' }
+    : c.estado === 'aprobada'
+    ? { titulo: 'Pedido confirmado', texto: saldo === 0 ? 'Pagada completa.' : 'Registra los pagos para completar el pedido.', tono: 'border-emerald-200 bg-emerald-50' }
+    : revision
+    ? { titulo: 'Falta visto bueno', texto: 'Revisa productos, cantidades y precios de esta versión.', tono: 'border-amber-200 bg-amber-50' }
+    : c.envio === 'enviada'
+    ? { titulo: '¿Qué respondió el cliente?', texto: 'Registra su pago o indica si no compró.', tono: 'border-violet-200 bg-violet-50' }
+    : { titulo: 'Lista para enviar', texto: 'Comparte la cotización en estos tres pasos.', tono: 'border-sky-200 bg-sky-50' };
+  return <div className="flex min-w-0 flex-col gap-5 [overflow-wrap:anywhere]">
+    <Link className="flex w-fit items-center gap-1 text-sm text-neutral-600 hover:text-neutral-900" to="/cotizaciones"><ArrowLeft className="size-4" /> Cotizaciones</Link>
+    <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-start">
+      <div className="min-w-0"><h1 className="font-display text-[28px] font-bold leading-tight md:text-[32px]">{c.cliente.empresaEvento || c.cliente.nombre}</h1>
+        <div className="mt-1.5 flex flex-wrap items-center gap-2 text-sm text-neutral-500"><EstadoEtiqueta estado={c.estado} /><span>{c.folio} · versión {c.version}</span><span>Atiende: {c.atiende}</span>{c.creadoNombre !== c.atiende && <span>Creó: {c.creadoNombre}</span>}{c.origen === 'whatsapp' && <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-800"><MessageCircle className="size-3" /> Llegó por WhatsApp</span>}</div>
       </div>
-    </Tarjeta>
+      <div className="shrink-0 sm:text-right"><p className="text-xs text-neutral-500">Total con IVA</p><p className="font-display text-[28px] font-bold leading-tight tabular-nums">{pesos(c.totales.total)}</p></div>
+    </div>
+    <Tarjeta><Progreso estado={c.estado} envio={c.envio} agente={c.origen === 'whatsapp'} /></Tarjeta>
+    {revision && <div className="lg:hidden"><ResumenProductos c={c} /></div>}
+    {c.clienteTieneOtraVersion && <Tarjeta titulo="El cliente tiene otra versión" className="border-amber-200 bg-amber-50"><p className="text-sm">El cliente tiene la versión {c.clienteTieneOtraVersion.version} por {pesos(c.clienteTieneOtraVersion.total)}. Si pagó, se restaurará esa versión.</p><a className={claseEnlace} href={pdf(c.clienteTieneOtraVersion.version)}>Descargar la que tiene el cliente</a></Tarjeta>}
+    <section className={cx('rounded-xl border p-4 md:p-5', paso.tono)} aria-label="Siguiente paso">
+      <p className="text-xs font-semibold uppercase tracking-wide text-neutral-500">Siguiente paso</p>
+      <h2 className="mt-0.5 font-sans text-lg font-semibold">{paso.titulo}</h2><p className="text-sm text-neutral-700">{paso.texto}</p>
+      <div className="mt-3 flex flex-col items-start gap-3">
+        {c.estado === 'espera' && <>
+          {revision && (yo.rol === 'dueno' ? <Boton variante="exito" grande className="max-w-full whitespace-normal" cargando={ocupado} onClick={() => accion('visto_bueno')}>Dar visto bueno a la versión {c.version}</Boton> : <p className="flex items-center gap-2 text-sm text-neutral-600"><Lock className="size-4 shrink-0" /> Espera el visto bueno del dueño para enviar.</p>)}
+          {visto && c.envio === 'lista' && <ol className="w-full max-w-md space-y-3">
+            <li className="flex items-center gap-3"><Numero n={1} /><a className="flex-1" href={pdf(c.version)}><Boton className="w-full" variante="primario" grande icono={<Download className="size-4" />}>Descargar PDF</Boton></a></li>
+            <li className="flex items-center gap-3"><Numero n={2} /><div className="min-w-0 flex-1">{tel ? <a href={`https://wa.me/${tel.length === 10 ? '52'+tel : tel}?text=${encodeURIComponent(`Hola ${c.cliente.nombre}, te comparto tu cotización ${c.folio} de SILKKA.`)}`} target="_blank" rel="noreferrer"><Boton className="w-full" grande icono={<MessageCircle className="size-4" />}>Abrir WhatsApp</Boton></a> : <Boton className="w-full" grande disabled>Abrir WhatsApp</Boton>}<p className="mt-1 text-xs text-neutral-600">{tel ? 'Adjunta el PDF en el chat.' : 'Este cliente no tiene WhatsApp registrado.'}</p></div></li>
+            <li className="flex items-center gap-3"><Numero n={3} /><Boton className="flex-1" grande cargando={ocupado} onClick={() => accion('enviar')}>Marcar como enviada</Boton></li>
+          </ol>}
+          {c.envio === 'enviada' && (visto || c.versionEnviada) && <div className="flex flex-wrap gap-2"><Boton variante="exito" grande onClick={() => abrir('aprobar')}>El cliente pagó</Boton>{c.envio === 'enviada' && <Boton onClick={() => abrir('no_aprobada')}>No compró</Boton>}</div>}
+          {visto && c.envio === 'enviada' && <a className={cx(claseEnlace, 'text-sm')} href={pdf(c.version)}>Reenviar PDF</a>}
+        </>}
+        {c.estado === 'no_aprobada' && <>{c.motivo && <p className="text-sm">{c.motivo}</p>}<Boton cargando={ocupado} onClick={() => accion('reabrir')}>Reabrir</Boton></>}
+        {c.estado === 'error' && <><p className="w-full rounded-lg border border-red-200 bg-white/70 p-3 text-sm text-red-800">{c.motivo}</p><Link to={`/cotizaciones/nueva?desde=${id}`}><Boton variante="primario">Crear cotización corregida</Boton></Link></>}
+        {c.estado === 'aprobada' && <><AvancePago pagado={c.pagado} total={c.totales.total} /><div className="flex flex-wrap gap-2">{saldo > 0 && <Boton variante="exito" onClick={() => abrir('pago')}>Registrar otro pago</Boton>}{visto && <a href={pdf(c.version)}><Boton icono={<Download className="size-4" />}>Descargar PDF</Boton></a>}</div></>}
+      </div>
+      {(c.estado === 'espera' || c.estado === 'no_aprobada') && <div className="mt-4 flex flex-wrap gap-2 border-t border-neutral-300/60 pt-3">
+        {c.estado === 'espera' && <>{c.envio !== 'enviada' && (visto || c.versionEnviada) && <Boton onClick={() => abrir('aprobar')}>El cliente pagó</Boton>}<Link to={`/cotizaciones/${id}/editar`}><Boton variante="fantasma">Editar prendas</Boton></Link>{c.envio !== 'enviada' && <Boton variante="fantasma" onClick={() => abrir('no_aprobada')}>No compró</Boton>}</>}
+        <Boton variante="fantasma" className="text-red-700 hover:bg-red-50" onClick={() => abrir('error')}>Marcar error</Boton>
+      </div>}
+    </section>
+    {!revision && <div className="lg:hidden"><ResumenProductos c={c} /></div>}
     <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_360px]">
-      <div className="space-y-4"><ResumenProductos c={c} /><Tarjeta titulo={visto ? 'Hoja para el cliente' : 'Vista previa interna'}><VistaHoja src={`/api/cotizaciones/${id}/hoja?v=${c.version}`} /></Tarjeta></div>
-      <div className="space-y-5">
+      <div className="min-w-0 space-y-4"><div className="hidden lg:block"><ResumenProductos c={c} /></div><Tarjeta titulo={visto ? 'Hoja para el cliente' : 'Vista previa interna'}><VistaHoja src={`/api/cotizaciones/${id}/hoja?v=${c.version}`} /></Tarjeta></div>
+      <div className="min-w-0 space-y-5">
         <Tarjeta titulo="Cliente"><ClienteLectura cliente={c.cliente} bloqueado /><div className="mt-3">{c.cliente.guardado ? <Link className={claseEnlace} to={`/clientes/${c.cliente.id}`}>Ver historial del cliente</Link> : <Boton cargando={ocupado} onClick={() => ejecutar(`/clientes/${c.cliente.id}/guardar`,{})}>Guardar cliente</Boton>}</div></Tarjeta>
-        {c.estado === 'aprobada' && <Tarjeta titulo="Pagos"><p>Total: {pesos(c.totales.total)}</p><p>Pagado: {pesos(c.pagado)}</p><p>Saldo pendiente: {pesos(saldo)}</p>{saldo === 0 && <strong className="text-emerald-800">Pagada completa</strong>}<ul className="mt-3 space-y-3">{c.pagos.map(p => <li key={p.id} className="border-t pt-2 text-sm"><strong>{pesos(p.monto)}</strong> · {p.tipo} · {p.metodo}<p>{p.fecha} · {p.usuario}</p><p>{p.nota}</p></li>)}</ul></Tarjeta>}
+        {c.estado === 'aprobada' && <Tarjeta titulo="Pagos">
+          <dl className="space-y-2 text-sm"><Fila t="Total" v={pesos(c.totales.total)} /><Fila t="Pagado" v={pesos(c.pagado)} /><Fila t="Saldo" v={pesos(saldo)} fuerte /></dl>
+          <div className="mt-3"><AvancePago pagado={c.pagado} total={c.totales.total} /></div>
+          {saldo === 0 && <p className="mt-2 text-sm font-semibold text-emerald-700">Pagada completa</p>}
+          <ul className="mt-3 divide-y divide-neutral-100">{c.pagos.map(p => <li key={p.id} className="py-3 text-sm"><div className="flex justify-between gap-2"><strong className="tabular-nums">{pesos(p.monto)}</strong><span className="rounded-full bg-neutral-100 px-2 py-0.5 text-xs">{p.tipo === 'anticipo' ? 'Anticipo' : p.tipo === 'total' ? 'Total' : 'Abono'}</span></div><p className="mt-1 text-neutral-600">{p.metodo === 'deposito' ? 'Depósito' : p.metodo.charAt(0).toUpperCase()+p.metodo.slice(1)} · {fechaCorta(p.fecha)}</p><p className="text-xs text-neutral-500">Registró: {p.usuario}</p>{p.nota && <p className="mt-1">{p.nota}</p>}</li>)}</ul>
+        </Tarjeta>}
         <Tarjeta titulo="Historial y notas"><Campo etiqueta="Nota interna"><textarea className={claseInput} value={nota} onChange={e => setNota(e.target.value)} /></Campo><Boton className="my-3" disabled={!nota.trim()} cargando={ocupado} onClick={async () => { await ejecutar(`/cotizaciones/${id}/notas`,{texto:nota}); setNota(''); }}>Guardar nota</Boton><ol className="space-y-3">{c.eventos.map(e => <li key={e.id} className="border-l-2 border-acento pl-3 text-sm"><p>{e.mensaje}</p><p className="text-xs text-neutral-500" title={fechaLarga(e.creado)}>{e.usuario} · {haceCuanto(e.creado)}</p></li>)}</ol></Tarjeta>
       </div>
     </div>
-    {dialogo && <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onKeyDown={e => { if(e.key === 'Escape' && !ocupado) setDialogo(null); }}><section role="dialog" aria-modal="true" aria-labelledby="titulo-dialogo" className="max-h-[90vh] w-full max-w-lg overflow-auto rounded-xl bg-white p-5"><h2 id="titulo-dialogo" className="mb-4 text-xl font-semibold">{dialogo === 'aprobar' ? 'Registrar pago y aprobar' : dialogo === 'pago' ? 'Registrar otro pago' : dialogo === 'error' ? 'Marcar como Error' : 'No aprobada'}</h2>
+    {dialogo && <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onKeyDown={e => { if(e.key === 'Escape' && !ocupado) setDialogo(null); }}><section role="dialog" aria-modal="true" aria-labelledby="titulo-dialogo" className="max-h-[90vh] w-full max-w-lg overflow-auto rounded-xl bg-white p-6 shadow-xl"><h2 id="titulo-dialogo" className="mb-4 font-sans text-lg font-semibold">{dialogo === 'aprobar' ? 'Registrar pago y aprobar' : dialogo === 'pago' ? 'Registrar otro pago' : dialogo === 'error' ? 'Marcar como Error' : 'No aprobada'}</h2>
       {(dialogo === 'pago' || dialogo === 'aprobar') ? <div className="grid gap-3">
         <p>Disponible por pagar: {pesos(dialogo === 'aprobar' ? c.clienteTieneOtraVersion?.total ?? c.totales.total : saldo)}</p>
         <Campo etiqueta="Monto en pesos *" error={errorDialogo}><input autoFocus className={claseInput} inputMode="decimal" value={monto} onChange={e => setMonto(e.target.value)} /></Campo>
@@ -98,7 +131,7 @@ export function DetalleCotizacion() {
         <Campo etiqueta="Método de pago"><select className={claseInput} value={metodo} onChange={e => setMetodo(e.target.value as PagoEntrada['metodo'])}>{['transferencia','efectivo','tarjeta','deposito','otro'].map(m => <option key={m} value={m}>{m === 'deposito' ? 'Depósito' : m[0].toUpperCase()+m.slice(1)}</option>)}</select></Campo>
         <Campo etiqueta="Fecha"><input className={claseInput} type="date" value={fecha} onChange={e => setFecha(e.target.value)} /></Campo><Campo etiqueta="Nota del pago"><textarea className={claseInput} value={notaPago} onChange={e => setNotaPago(e.target.value)} /></Campo>
       </div> : <Campo etiqueta={dialogo === 'error' ? 'Motivo obligatorio. Esta acción es definitiva.' : 'Motivo (opcional)'} error={errorDialogo}><textarea autoFocus className={claseInput} value={motivo} onChange={e => setMotivo(e.target.value)} /></Campo>}
-      <div className="mt-4 flex gap-2"><Boton disabled={ocupado} onClick={() => setDialogo(null)}>Cancelar</Boton><Boton variante="primario" cargando={ocupado} onClick={() => {
+      <div className="mt-6 flex justify-end gap-2"><Boton disabled={ocupado} onClick={() => setDialogo(null)}>Cancelar</Boton><Boton variante="primario" cargando={ocupado} onClick={() => {
         if(dialogo === 'error' || dialogo === 'no_aprobada') return accion(dialogo,{motivo});
         const centavos = aCentavos(monto); if(centavos === null || centavos <= 0) { setErrorDialogo('Escribe un monto mayor a cero.'); return; }
         const pago = {monto:centavos,tipo,metodo,fecha,nota:notaPago};
@@ -196,4 +229,12 @@ export function VistaHoja({ src }: { src: string }) {
       />
     </div>
   );
+}
+
+function Numero({ n }: { n: number }) {
+  return <span className="grid size-7 shrink-0 place-items-center rounded-full bg-white text-sm font-bold text-acento-texto ring-1 ring-sky-200">{n}</span>;
+}
+function AvancePago({ pagado, total }: { pagado: number; total: number }) {
+  const porcentaje = total > 0 ? Math.min(100, Math.max(0, pagado / total * 100)) : 100;
+  return <div className="w-full max-w-md"><p className="mb-1 flex flex-wrap justify-between gap-2 text-xs text-neutral-600 tabular-nums"><span>Pagado {pesos(pagado)}</span><span>de {pesos(total)}</span></p><div role="progressbar" aria-label="Pago del pedido" aria-valuemin={0} aria-valuemax={100} aria-valuenow={porcentaje} className="h-2 overflow-hidden rounded-full bg-emerald-100"><div className="h-full rounded-full bg-emerald-700" style={{ width: `${porcentaje}%` }} /></div></div>;
 }

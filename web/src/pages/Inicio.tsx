@@ -2,7 +2,7 @@ import { Link } from 'react-router-dom';
 import { FileText } from 'lucide-react';
 import { pesos } from '../../../src/shared/calculo.ts';
 import { ENVIO_INFO, ENVIOS, type Estado, type Envio } from '../../../src/shared/tipos.ts';
-import { Cargando, ErrorCarga, Tarjeta, TituloPagina, Vacio, claseEnlace, haceCuanto, aFecha, useCarga } from '../components/ui.tsx';
+import { Cargando, ErrorCarga, EstadoEtiqueta, Tarjeta, TituloPagina, Vacio, claseEnlace, haceCuanto, aFecha, useCarga } from '../components/ui.tsx';
 export interface FilaCot {
   id: number;
   folio: string;
@@ -30,12 +30,12 @@ export function Inicio() {
   const { datos:r,error,reintentar } = useCarga<Resumen>('/resumen');
   if(error) return <ErrorCarga texto={error} reintentar={reintentar} />;
   if(!r) return <Cargando />;
-  return <div className="space-y-5"><TituloPagina sub="Revisa lo pendiente y da seguimiento a tus clientes.">Inicio</TituloPagina>
-    <div className="grid gap-4 sm:grid-cols-2"><Tarjeta titulo="Cotizado este mes"><strong className="text-2xl">{pesos(r.mes.monto)}</strong><p>{r.mes.n} cotizaciones</p></Tarjeta><Tarjeta titulo="Cobrado este mes"><strong className="text-2xl text-emerald-800">{pesos(r.cobradoMes.monto)}</strong><p>{r.cobradoMes.n} pagos registrados</p></Tarjeta></div>
+  return <div className="min-w-0 space-y-5 [overflow-wrap:anywhere]"><TituloPagina sub="Revisa lo pendiente y da seguimiento a tus clientes.">Inicio</TituloPagina>
+    <div className="grid gap-4 sm:grid-cols-2"><Tarjeta titulo="Cotizado este mes"><strong className="font-display text-[28px] tabular-nums">{pesos(r.mes.monto)}</strong><p>{r.mes.n} cotizaciones</p></Tarjeta><Tarjeta titulo="Cobrado este mes"><strong className="font-display text-[28px] text-emerald-700 tabular-nums">{pesos(r.cobradoMes.monto)}</strong><p>{r.cobradoMes.n} pagos registrados</p></Tarjeta></div>
     <div className="grid gap-4 lg:grid-cols-3">{ENVIOS.map(envio => <Tarjeta key={envio} titulo={envio === 'enviada' ? 'Esperando respuesta del cliente' : envio === 'lista' ? 'Listas para enviar' : ENVIO_INFO[envio]}>
       <ul className="space-y-3">{r.atencion.filter(c => c.envio === envio).map(c => {
         const seguimiento = envio === 'enviada' && c.enviadaEl && Date.now()-aFecha(c.enviadaEl).getTime() > 3*86400000;
-        return <li key={c.id} className={seguimiento ? 'rounded-xl bg-amber-50 p-3 text-amber-900' : 'border-b border-neutral-100 pb-3'}><Link className={claseEnlace} to={`/cotizaciones/${c.id}`}>{c.clienteEmpresa || c.clienteNombre}</Link><p className="text-xs">{c.folio} · {haceCuanto(c.actualizado)}</p><p className="text-xs">Creó: {c.creadoNombre}</p><strong>{pesos(c.total)}</strong>{seguimiento && <p className="text-sm font-semibold">Dar seguimiento</p>}</li>;
+        return <li key={c.id} className={seguimiento ? 'rounded-xl bg-amber-50 p-3 text-amber-900' : 'border-b border-neutral-100 pb-3'}><Link className={claseEnlace} to={`/cotizaciones/${c.id}`}>{c.clienteEmpresa || c.clienteNombre}</Link><p className="text-xs">{c.folio} · {haceCuanto(c.actualizado)}</p><p className="text-xs">Creó: {c.creadoNombre}</p><div className="mt-2 flex flex-wrap items-center justify-between gap-2"><strong className="tabular-nums">{pesos(c.total)}</strong><EstadoEtiqueta estado={c.estado} /></div>{seguimiento && <p className="text-sm font-semibold">Dar seguimiento</p>}</li>;
       })}</ul>{!r.atencion.some(c => c.envio === envio) && <p className="text-sm text-neutral-500">Nada pendiente aquí.</p>}
     </Tarjeta>)}</div>
     {!r.actividad.length && <Vacio icono={<FileText />} titulo="Crea tu primera cotización" accion={<Link className={claseEnlace} to="/cotizaciones/nueva">Nueva cotización</Link>} />}

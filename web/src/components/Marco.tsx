@@ -80,7 +80,7 @@ export function Marco({ children }: { children: ReactNode }) {
       </aside>
 
       {/* Encabezado (celular) */}
-      <header className="nx-cabecera sticky top-0 z-30 flex items-center justify-between px-4 py-3 md:hidden">
+      <header className="nx-cabecera sticky top-0 z-30 flex items-center justify-between px-4 pb-3 pt-[calc(env(safe-area-inset-top)+12px)] md:hidden">
         <Link to="/" className="flex items-center gap-2">
           <Logo className="h-5" />
         </Link>

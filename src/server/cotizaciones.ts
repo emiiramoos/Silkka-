@@ -313,6 +313,7 @@ export function hojaDeVersion(db: DB, id: number, v: number) {
       contenido: JSON.parse(fv.contenido) as Contenido,
       borrador: !aprobada,
       publicoGeneral: !!c.publico_general,
+      titulo: c.titulo,
     },
     cfg: congelada?.cfg ? { ...config(), ...congelada.cfg } : configEmpresa(db, c.empresa_id),
   };

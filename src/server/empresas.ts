@@ -122,6 +122,7 @@ const empresaSchema = z.object({
   tarjeta: texto,
   metodos: texto,
   vigencia_dias: z.number().int().min(1).max(365),
+  siguiente_folio: z.number().int().min(1).max(99_999_999).optional(),
   logo: z.string().max(1_400_000).optional(),
 }).strict();
 
@@ -149,6 +150,8 @@ export function editarEmpresa(db: DB, clave: string, entrada: unknown) {
   if (datos.logo !== undefined && datos.logo !== actual.logo) {
     logo = datos.logo ? guardarLogo(db, clave, datos.logo) : '';
   }
+  if (datos.siguiente_folio !== undefined && datos.siguiente_folio < actual.siguiente_folio)
+    throw new ErrorNegocio(`El siguiente folio no puede ser menor a ${actual.siguiente_folio}; los folios nunca se repiten.`);
   const { logo: _, ...campos } = datos;
   const asignaciones = Object.keys(campos).map(campo => `${campo}=?`).join(',');
   db.prepare(`UPDATE empresas SET ${asignaciones},logo=? WHERE id=?`)

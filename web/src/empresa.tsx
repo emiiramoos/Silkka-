@@ -29,6 +29,8 @@ export interface Empresa {
   plantilla_hoja: 'silkka' | 'pre' | 'generica';
   entrega_defecto: string;
   vigencia_dias: number;
+  siguiente_folio: number;
+  prefijo_folio: string;
 }
 interface ContextoEmpresa {
   empresa: Empresa;

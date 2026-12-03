@@ -191,7 +191,7 @@ export function crearApp(db: DB) {
     const elegida = empresa(db, c.req.param('clave'));
     acceso(db, c.get('usuario').id, elegida.id);
     const datos = {
-      folio: elegida.prefijo_folio + '-0000',
+      folio: elegida.prefijo_folio ? elegida.prefijo_folio + '-0000' : String(elegida.siguiente_folio),
       fecha: new Date().toISOString(),
       atiende: c.get('usuario').nombre,
       cliente: clienteSchema.parse({ nombre: 'Cliente de ejemplo' }),

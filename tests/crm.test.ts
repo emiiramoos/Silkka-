@@ -507,7 +507,7 @@ describe('flujo de aprobación', () => {
     const a = (await pedir('equipo', 'POST', '/api/cotizaciones', { ...nueva, guardarCliente: true })).json;
     const b = (await pedir('equipo', 'POST', '/api/cotizaciones', { ...nueva, empresa: 'pre', guardarCliente: true, titulo: 'Uniformes únicos' })).json;
     const c = (await pedir('equipo', 'POST', '/api/cotizaciones', nueva)).json;
-    expect([a.folio, b.folio, c.folio]).toEqual(['SLK-0001', 'PRE-0001', 'SLK-0002']);
+    expect([a.folio, b.folio, c.folio]).toEqual(['SLK-0001', '5995', 'SLK-0002']);
     const detalle = (await pedir('equipo', 'GET', `/api/cotizaciones/${b.id}?empresa=pre`)).json;
     expect((await pedir('equipo', 'GET', '/api/cotizaciones?empresa=silkka')).json.map((x: any) => x.id)).toEqual([c.id, a.id]);
     expect((await pedir('equipo', 'GET', '/api/clientes?empresa=silkka')).json.map((x: any) => x.id)).not.toContain(detalle.cliente.id);
@@ -518,7 +518,8 @@ describe('flujo de aprobación', () => {
     expect(buscar.cotizaciones).toEqual([]);
     expect((await pedir('equipo', 'POST', '/api/cotizaciones', { ...nueva, clienteId: detalle.cliente.id })).status).toBe(403);
     migrar(db);
-    expect((await pedir('equipo', 'POST', '/api/cotizaciones', { ...nueva, empresa: 'pre' })).json.folio).toBe('PRE-0002');
+    expect((await pedir('equipo', 'POST', '/api/cotizaciones', { ...nueva, empresa: 'pre' })).json.folio).toBe('5996');
+    expect((await pedir('equipo', 'GET', '/api/buscar?empresa=pre&q=5995')).json.cotizaciones.map((x: any) => x.folio)).toEqual(['5995']);
   });
 
   it('valida acceso en todas las rutas de registros, pagos, hojas y automatización', async () => {
@@ -568,7 +569,7 @@ describe('flujo de aprobación', () => {
     expect(repetida.json.id).toBe(b.json.id);
     expect((await pedir('equipo', 'GET', `/api/cotizaciones/${a.json.id}`)).json.cliente.id).toBe(slk.id);
     expect((await pedir('equipo', 'GET', `/api/cotizaciones/${b.json.id}`)).json.cliente.id).toBe(pre.id);
-    expect(b.json.folio).toBe('PRE-0001');
+    expect(b.json.folio).toBe('5995');
   });
 
   it('exige título para público, conserva su contacto opcional y permite editar el título', async () => {
@@ -611,7 +612,10 @@ describe('flujo de aprobación', () => {
     expect((await pedir('equipo', 'PUT', '/api/empresas/pre', entrada)).status).toBe(403);
     expect((await pedir('dueno', 'PUT', '/api/empresas/pre', { ...entrada, siguiente_folio: 1 })).status).toBe(400);
     expect((await pedir('dueno', 'PUT', '/api/empresas/pre', entrada)).status).toBe(200);
+    expect((await pedir('dueno', 'PUT', '/api/empresas/pre', { ...entrada, siguiente_folio: 6100 })).status).toBe(200);
+    expect((await pedir('dueno', 'PUT', '/api/empresas/pre', { ...entrada, siguiente_folio: 6099 })).status).toBe(400);
     const a = (await pedir('equipo', 'POST', '/api/cotizaciones', { ...nueva, empresa: 'pre' })).json;
+    expect(a.folio).toBe('6100');
     const html = await (await hoja(a.id, 1)).text();
     for (const texto of ['Uniformes PRE', 'Banco PRE', '5551234567', '--acc:#1f2a6b']) expect(html.includes(texto)).toBe(true);
     expect(html.includes('alt="SILKKA"')).toBe(false);
@@ -729,6 +733,30 @@ describe('búsqueda por folio', () => {
     folios.sort((a, b) => rangoFolio(a, 'slk-3') - rangoFolio(b, 'slk-3'));
     expect(folios[0]).toBe('SLK-0003');
     expect(rangoFolio('PRE-0003', 'slk-3')).toBe(2);
+    const pre = ['15994', '5994', '5995'].filter(f => coincideFolio(f, '5994'));
+    pre.sort((x, y) => rangoFolio(x, '5994') - rangoFolio(y, '5994'));
+    expect(pre).toEqual(['5994', '15994']);
+    expect(coincideFolio('5994', '599')).toBe(true);
+    expect(coincideFolio('5994', 'slk-5994')).toBe(false);
+  });
+});
+
+describe('folios numéricos de Uniformes PRE', () => {
+  it('pasa PRE a folios sin prefijo que siguen su consecutivo, conserva los anteriores y actualiza sus términos', async () => {
+    const { TERMINOS_PRE, TERMINOS_PRE_ANTERIOR } = await import('../src/server/pre.ts');
+    const { siguienteFolio } = await import('../src/server/db.ts');
+    const db = abrirDB(':memory:');
+    try {
+      db.prepare("UPDATE empresas SET prefijo_folio='PRE', siguiente_folio=3, terminos=?, dir='Lote 19, Calle Onix, SM 531' WHERE clave='pre'").run(TERMINOS_PRE_ANTERIOR);
+      migrar(db); migrar(db);
+      expect(db.prepare("SELECT prefijo_folio, siguiente_folio, terminos, dir FROM empresas WHERE clave='pre'").get())
+        .toEqual({ prefijo_folio: '', siguiente_folio: 5995, terminos: TERMINOS_PRE, dir: 'LOTE 19 CALLE ONIX SMZA 531' });
+      const pre = empresa(db, 'pre').id;
+      expect([siguienteFolio(db, pre), siguienteFolio(db, pre), siguienteFolio(db, 1)]).toEqual(['5995', '5996', 'SLK-0001']);
+      db.prepare("UPDATE empresas SET terminos='Mis términos', siguiente_folio=7000 WHERE clave='pre'").run();
+      migrar(db);
+      expect(db.prepare("SELECT terminos, siguiente_folio FROM empresas WHERE clave='pre'").get()).toEqual({ terminos: 'Mis términos', siguiente_folio: 7000 });
+    } finally { db.close(); }
   });
 });
 
@@ -746,8 +774,12 @@ describe('plantillas de hoja', () => {
       const html = hojaHTML(d, cfg);
       expect(html).toContain('data-plantilla="pre"');
       expect(html).toContain('data:image/png;base64,' + readFileSync(new URL('../assets/logo-pre.png', import.meta.url)).toString('base64'));
-      for (const texto of ['Vendedor', 'PÚBLICO GENERAL', '998 937 0850', 'comercializacion@uniformespre.com', 'Lote 19, Calle Onix, SM 531', 'Confecciones y Uniformes Pre S de RL de CV', 'BANCA AFIRME SA DE CV', '11581018004', '062691115810180041', 'Transferencia bancaria', '15 días hábiles', '30 días hábiles', 'GARANTÍA:', 'CAM-1', 'Tela fresca', 'Tallas: M: 10 · G: 10', 'Sublimado', 'Ponchado', 'Confirmar boceto', 'Descuento (5%)', '+IVA <span class="iva">(16%)</span>', 'MXN', 'Datos Bancarios:', 'Clabe Interbancaria', 'BORRADOR · NO ENVIAR', 'Gracias por hacer negocios con nosotros']) expect(html).toContain(texto);
-      expect(html).toContain('<p>- Orden de compra');
+      for (const texto of ['Vendedor', 'PUBLICO GENERAL', '998 937 0850', 'comercializacion@uniformespre.com', 'LOTE 19 CALLE ONIX SMZA 531', 'Confecciones y Uniformes Pre S de RL de CV', 'BANCA AFIRME SA DE CV', '11581018004', '062691115810180041', 'Transferencia bancaria', '15 días hábiles', '30 DÍAS HÁBILES', 'GARANTÍA:', 'CAM-1', 'Tela fresca', 'Tallas: M: 10 · G: 10', 'Sublimado', 'Ponchado', 'Confirmar boceto', 'Descuento (5%)', '+IVA <span class="iva">(16%)</span>', 'MXN', 'Datos Bancarios:', 'Clabe Interbancaria', 'BORRADOR · NO ENVIAR', 'Gracias por hacer negocios con nosotros']) expect(html).toContain(texto);
+      expect(html).toContain('<p>- Orden de Compra');
+      expect(html).toContain('<span>PRE-0001</span>');
+      const conTitulo = hojaHTML({ ...d, titulo: 'COTIZACIÓN SERVILLETAS', cliente: clienteSchema.parse({ nombre: 'Jesus Notarion', empresaEvento: 'Palace Company' }) }, cfg);
+      expect(conTitulo).toContain('<div class="banda">COTIZACIÓN SERVILLETAS</div>');
+      expect(conTitulo).toContain('<p class="d1">Jesus Notarion</p><p class="d2">Palace Company</p>');
       expect(html).not.toContain('alt="SILKKA"');
       expect(hojaHTML({ ...d, borrador: false }, cfg)).not.toContain('BORRADOR · NO ENVIAR');
       expect(hojaHTML(d, { ...cfg, plantilla_hoja: 'generica' })).toContain('data-plantilla="generica"');

@@ -9,7 +9,7 @@ const CAMPOS = {
   razon_social: 'Razón social bancaria', etiqueta_atiende: 'Etiqueta de quien atiende', entrega_defecto: 'Entrega por defecto',
   nombre: 'Nombre', color: 'Color de marca', tel: 'Teléfono', mail: 'Correo', web: 'Sitio web', dir: 'Dirección',
   fb: 'Facebook', ig: 'Instagram', tt: 'TikTok', titular: 'Titular', banco: 'Banco', cuenta: 'Cuenta', clabe: 'CLABE',
-  tarjeta: 'Tarjeta', metodos: 'Métodos de pago', vigencia_dias: 'Vigencia en días',
+  tarjeta: 'Tarjeta', metodos: 'Métodos de pago', vigencia_dias: 'Vigencia en días', siguiente_folio: 'Siguiente folio',
 } as const;
 export function Empresas() {
   const { empresas, recargar } = useEmpresa();
@@ -41,8 +41,11 @@ function EditarEmpresa({ empresa, recargar }: { empresa: Empresa; recargar: () =
       <div className="grid gap-4 sm:grid-cols-2">
         {Object.entries(CAMPOS).map(([k, etiqueta]) => {
           const clave = k as keyof typeof CAMPOS;
-          return <Campo key={clave} etiqueta={etiqueta}><input className={claseInput} type={clave === 'color' ? 'color' : clave === 'vigencia_dias' ? 'number' : 'text'}
-            value={datos[clave]} min={1} max={365} onChange={e => setDatos({ ...datos, [clave]: clave === 'vigencia_dias' ? Number(e.target.value) : e.target.value })} /></Campo>;
+          const numero = clave === 'vigencia_dias' || clave === 'siguiente_folio';
+          const folio = clave === 'siguiente_folio';
+          return <Campo key={clave} etiqueta={etiqueta} ayuda={folio ? `La próxima cotización nueva será ${empresa.prefijo_folio ? `${empresa.prefijo_folio}-${String(datos.siguiente_folio).padStart(4, '0')}` : datos.siguiente_folio}. Solo puede subir, nunca bajar.` : undefined}>
+            <input className={claseInput} type={clave === 'color' ? 'color' : numero ? 'number' : 'text'}
+            value={datos[clave]} min={folio ? empresa.siguiente_folio : 1} max={folio ? undefined : 365} onChange={e => setDatos({ ...datos, [clave]: numero ? Number(e.target.value) : e.target.value })} /></Campo>;
         })}
         <Campo etiqueta="Plantilla de hoja"><select className={claseInput} value={datos.plantilla_hoja} onChange={e => setDatos({ ...datos, plantilla_hoja: e.target.value as Empresa['plantilla_hoja'] })}>
           <option value="silkka">SILKKA</option><option value="pre">Uniformes PRE</option><option value="generica">Genérica</option>

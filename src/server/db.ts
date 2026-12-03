@@ -1,6 +1,6 @@
 import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync } from 'node:fs';
-import { TERMINOS_PRE } from './pre.ts';
+import { TERMINOS_PRE, TERMINOS_PRE_ANTERIOR } from './pre.ts';
 import { config } from './hoja.ts';
 import { normalizar, coincideFolio } from '../shared/busqueda.ts';
 import { dirname } from 'node:path';
@@ -205,7 +205,7 @@ export function migrar(db: DB) {
         db.exec("UPDATE empresas SET plantilla_hoja='pre', etiqueta_atiende='Vendedor' WHERE clave='pre'");
         const iniciales = {
           tel: '998 937 0850', mail: 'comercializacion@uniformespre.com', web: 'uniformespre.com',
-          dir: 'Lote 19, Calle Onix, SM 531', razon_social: 'Confecciones y Uniformes Pre S de RL de CV',
+          dir: 'LOTE 19 CALLE ONIX SMZA 531', razon_social: 'Confecciones y Uniformes Pre S de RL de CV',
           banco: 'BANCA AFIRME SA DE CV', cuenta: '11581018004', clabe: '062691115810180041',
           metodos: 'Transferencia bancaria', logo: 'assets/logo-pre.png', color: '#0B1F6B',
           terminos: TERMINOS_PRE, entrega_defecto: '30 días hábiles',
@@ -235,7 +235,11 @@ export function migrar(db: DB) {
           (SELECT ultimo+1 FROM folios WHERE id=1),
           COALESCE((SELECT MAX(CAST(substr(folio,5) AS INTEGER))+1 FROM cotizaciones WHERE empresa_id=1 AND folio LIKE 'SLK-%'),1)) WHERE clave='silkka';
         CREATE INDEX IF NOT EXISTS cot_empresa ON cotizaciones(empresa_id);
+        -- Uniformes PRE usa folios numéricos y continúa su consecutivo (su última cotización fue la 5994).
+        UPDATE empresas SET prefijo_folio='', siguiente_folio=MAX(siguiente_folio,5995) WHERE clave='pre' AND prefijo_folio='PRE';
+        UPDATE empresas SET dir='LOTE 19 CALLE ONIX SMZA 531' WHERE clave='pre' AND dir='Lote 19, Calle Onix, SM 531';
         CREATE INDEX IF NOT EXISTS cliente_empresa ON clientes(empresa_id);`);
+      db.prepare("UPDATE empresas SET terminos=? WHERE clave='pre' AND terminos=?").run(TERMINOS_PRE, TERMINOS_PRE_ANTERIOR);
       if (db.prepare('PRAGMA foreign_key_check').all().length) throw new Error('Referencias inválidas al migrar empresas');
     });
   } finally {
@@ -262,5 +266,6 @@ export function transaccion<T>(db: DB, fn: () => T): T {
 export function siguienteFolio(db: DB, empresaId = 1): string {
   const r = db.prepare('UPDATE empresas SET siguiente_folio=siguiente_folio+1 WHERE id=? RETURNING prefijo_folio,siguiente_folio-1 AS numero').get(empresaId) as { prefijo_folio: string; numero: number };
   if (empresaId === 1) db.prepare('UPDATE folios SET ultimo=MAX(ultimo,?) WHERE id=1').run(r.numero);
-  return r.prefijo_folio + '-' + String(r.numero).padStart(4, '0');
+  // Sin prefijo (Uniformes PRE) el folio es el número tal cual: 5995, 5996…
+  return r.prefijo_folio ? r.prefijo_folio + '-' + String(r.numero).padStart(4, '0') : String(r.numero);
 }

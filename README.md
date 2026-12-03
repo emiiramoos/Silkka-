@@ -40,7 +40,7 @@ nunca fusionan clientes por teléfono. También puedes guardar al cliente despu�
   registra la aceptación en el historial. Los cambios anteriores quedan en las versiones guardadas.
 - **Error** no se reabre. La corregida tiene nuevo folio, permite corregir o cambiar al cliente y deja
   referencias en ambos historiales: **Reemplaza a… / Corregida en…**.
-- Los folios **SLK-####** y **PRE-####** son automáticos, fijos y tienen consecutivos independientes; nunca se reutilizan.
+- Los folios de SILKKA (**SLK-####**) y de Uniformes PRE (solo número, por ejemplo **5995**) son automáticos, fijos y tienen consecutivos independientes; nunca se reutilizan. El dueño puede subir el siguiente folio en Empresas (nunca bajarlo).
 - Cada movimiento y pago conserva quién lo registró. Las notas internas solo las ve el equipo.
 - Siempre queda al menos un dueño activo. Tras 8 contraseñas incorrectas, la cuenta se bloquea 15 minutos.
 
@@ -103,7 +103,7 @@ Muestra hasta ocho por grupo y **Ver todas**; se recorre con flechas, Enter y Es
 Al abrir una base anterior a NEXUZ, `migrar` crea las empresas y asigna todos los clientes y cotizaciones
 existentes a **SILKKA**. Pagos, eventos y versiones conservan su relación con esas cotizaciones; usuarios,
 sesiones y hojas históricas se conservan. El siguiente folio SLK se calcula con el mayor valor entre el
-contador previo y los folios existentes, incluso si hay huecos o folios eliminados. PRE empieza en `PRE-0001`.
+contador previo y los folios existentes, incluso si hay huecos o folios eliminados. PRE usa folios numéricos que continúan su consecutivo (empieza en `5995`); las cotizaciones PRE-#### creadas antes conservan su folio.
 La migración es idempotente: no restaura permisos retirados ni sobrescribe datos de empresa editados.
 Las referencias de automatización anteriores siguen funcionando y las nuevas son únicas dentro de cada empresa.
 

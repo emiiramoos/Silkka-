@@ -87,6 +87,8 @@ export interface DatosHoja {
   borrador?: boolean;
   /** Venta a público en general (no se guarda en Clientes) */
   publicoGeneral?: boolean;
+  /** Título de la cotización (la hoja de PRE lo muestra en su banda azul) */
+  titulo?: string;
 }
 
 export function hojaHTML(d: DatosHoja, cfg: ConfigHoja = config()): string {
@@ -215,9 +217,18 @@ ${grupos.length ? `<section class="terminos"><h2>Términos</h2><ul>${grupos.map(
 ${d.borrador ? '<div class="marca"><span>BORRADOR · NO ENVIAR</span></div>' : ''}</main></body></html>`;
 }
 
+/** Íconos rellenos como los de la hoja original de PRE (teléfono, sobre, globo y marcador). */
+const IP: Record<string, string> = {
+  ph: '<path d="M6.6 10.8a15.1 15.1 0 0 0 6.6 6.6l2.2-2.2a1 1 0 0 1 1-.25 11.4 11.4 0 0 0 3.6.57 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.45.57 3.57a1 1 0 0 1-.25 1z"/>',
+  ml: '<rect x="1" y="4" width="22" height="16" rx="1"/><path d="M1.5 5 12 13.5 22.5 5M1.5 19.5l8-7M22.5 19.5l-8-7" fill="none" stroke="#fff" stroke-width="1.7"/>',
+  wb: '<circle cx="12" cy="12" r="11"/><g fill="none" stroke="#fff" stroke-width="1.5"><ellipse cx="12" cy="12" rx="4.6" ry="11"/><path d="M12 1v22M1 12h22M2.6 6.5h18.8M2.6 17.5h18.8"/></g>',
+  pin: '<path fill-rule="evenodd" d="M12 1a8 8 0 0 0-8 8c0 5.6 8 14 8 14s8-8.4 8-14a8 8 0 0 0-8-8zm0 4.6a3.4 3.4 0 1 1 0 6.8 3.4 3.4 0 0 1 0-6.8z"/>',
+};
+
 /**
- * Hoja de Uniformes PRE: reproduce el formato que ellos ya usan (logo y contacto arriba, "COTIZACIÓN",
- * banda azul con el cliente, folio/vendedor/fecha, tabla azul, datos bancarios, totales, términos y pie azul).
+ * Hoja de Uniformes PRE: copia su formato original (medido sobre su PDF, en puntos):
+ * logo y contacto con íconos en círculo, "COTIZACIÓN", banda azul con el título, FOLIO / Vendedor / Fecha,
+ * DATOS del cliente, tabla azul, pago y términos a la izquierda, totales a la derecha y pie azul.
  */
 function hojaPre(d: DatosHoja, cfg: ConfigHoja): string {
   const c = d.contenido, cl = d.cliente, tot = calcularTotales(c);
@@ -228,66 +239,81 @@ function hojaPre(d: DatosHoja, cfg: ConfigHoja): string {
     const v = (k: string) => p.find(q => q.type === k)?.value ?? '';
     return `${v('day')} de ${v('month')}, ${v('year')}`;
   };
-  const publico = d.publicoGeneral || /^p[uú]blico (en )?general$/i.test(cl.nombre);
-  const nombreBanda = publico && /^p[uú]blico (en )?general$/i.test(cl.nombre) ? '' : cl.nombre;
-  const datos1 = cl.empresaEvento || (publico ? 'PÚBLICO GENERAL' : cl.nombre);
-  const datos2 = cl.requiereFactura ? cl.razonSocial : publico ? 'PÚBLICO GENERAL' : cl.empresaEvento ? cl.nombre : '';
-  const extras = [cl.requiereFactura && cl.rfc ? `RFC: ${cl.rfc}` : '', cl.telefono ? `Tel: ${cl.telefono}` : '', cl.correo || ''].filter(Boolean);
+  const nombreGenerico = /^p[uú]blico (en )?general$/i.test(cl.nombre);
+  const publico = !!d.publicoGeneral || nombreGenerico;
+  const banda = d.titulo?.trim() || (nombreGenerico ? '' : cl.nombre);
+  const datos1 = publico ? 'PUBLICO GENERAL' : cl.nombre;
+  const datos2 = publico ? 'PUBLICO GENERAL' : cl.empresaEvento || (cl.requiereFactura ? cl.razonSocial : '');
+  const extras = [
+    !publico && cl.requiereFactura && cl.razonSocial && cl.razonSocial !== datos2 ? cl.razonSocial : '',
+    cl.requiereFactura && cl.rfc ? `RFC: ${cl.rfc}` : '',
+    cl.requiereFactura && cl.cpFiscal ? `C.P. ${cl.cpFiscal}` : '',
+    cl.telefono ? `Tel: ${cl.telefono}` : '', cl.correo,
+  ].filter(Boolean);
   const terminos = cfg.terminos.replace(/\{vig\}/g, String(cfg.vig)).replace(/\{ant\}/g, String(c.anticipoPct)).split('\n').map(x => x.trim()).filter(Boolean);
-  const icono = (k: string) => `<span class="ico"><svg viewBox="0 0 24 24">${I[k]}</svg></span>`;
-  const contacto = ([['ph', 'Teléfono', cfg.tel], ['ml', 'Email', cfg.mail], ['wb', 'Sitio Web', cfg.web], ['pin', 'Dirección', cfg.dir]] as const)
-    .filter(x => x[2]).map(([k, et, v]) => `<div class="ct">${icono(k)}<div><b>${et}</b><span>${t(v)}</span></div></div>`).join('');
-  const fila = (nombre: string, valor: string, clase = '') => `<div class="imp ${clase}"><span>${nombre}</span><span>${valor}</span></div>`;
+  const contacto = ([['ph', 'Teléfono', cfg.tel, ''], ['ml', 'Email', cfg.mail, ''], ['wb', 'Sitio Web', cfg.web, ''], ['pin', 'Dirección', cfg.dir, 'dir']] as const)
+    .filter(x => x[2]).map(([k, et, v, cls]) => `<div class="ct"><span class="ico"><svg viewBox="0 0 24 24">${IP[k]}</svg></span><div class="tx ${cls}"><b>${et}</b><span>${t(v)}</span></div></div>`).join('');
   const productos = c.productos.map(p => {
     const tallas = Object.entries(p.tallas || {}).filter(([, n]) => n > 0).map(([talla, n]) => `${talla}: ${n}`).join(' · ');
     const espec = [...p.tecnicas, ...(tallas ? [`Tallas: ${tallas}`] : [])];
-    return `<tr><td class="sku">${t(p.sku)}</td><td class="prod"><b>${t(p.nombre)}</b>${p.descripcion ? `<p class="des">${t(p.descripcion)}</p>` : ''}${espec.length ? `<p class="esp">Especificaciones:</p>${espec.map(x => `<p class="esp">- ${t(x)}</p>`).join('')}` : ''}</td><td class="n">${pesos(p.precioUnitario)}</td><td class="q">${p.cantidad}</td><td class="n"><b>${pesos(p.precioUnitario * p.cantidad)}</b></td></tr>`;
+    return `<tr><td class="sku">${t(p.sku)}</td><td class="prod"><b>${t(p.nombre)}</b>${p.descripcion ? `<p class="des">${t(p.descripcion)}</p>` : ''}${espec.length ? `<div class="esp"><p>Especificaciones:</p>${espec.map(x => `<p>- ${t(x)}</p>`).join('')}</div>` : ''}</td><td class="n">${pesos(p.precioUnitario)}</td><td class="q">${p.cantidad}</td><td class="n"><b>${pesos(p.precioUnitario * p.cantidad)}</b></td></tr>`;
   }).join('') + c.cargos.map(x => `<tr><td class="sku"></td><td class="prod"><b>${t(x.nombre)}</b></td><td class="n">${pesos(x.monto)}</td><td class="q">1</td><td class="n"><b>${pesos(x.monto)}</b></td></tr>`).join('');
   const banco = ([['Razón Social', cfg.razon_social || cfg.tit], ['Banco', cfg.ban], ['Cuenta', cfg.cta], ['Clabe Interbancaria', cfg.clabe], ['Tarjeta', cfg.tar]] as const)
     .filter(x => x[1]).map(([k, v]) => `<p>${k}: ${t(v)}</p>`).join('');
+  const fila = (nombre: string, valor: string, clase = '') => `<tr class="${clase}"><td>${nombre}</td><td>${valor}</td></tr>`;
   return `<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><title>Cotización ${t(d.folio)}</title><style>
 :root{--acc:${esc(cfg.acc)}}
 *{box-sizing:border-box}html,body{margin:0;background:#fff}
-body{color:#000;font:8pt/1.35 Arial,'Liberation Sans',Helvetica,sans-serif}
-@page{size:letter;margin:10mm 9mm}
+body{color:#000;font:8.4pt/12pt 'Liberation Sans',Arial,Helvetica,sans-serif;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+@page{size:letter;margin:16pt 15.6pt 16pt 16pt}
 p{margin:0}b{font-weight:700}
-.sheet{width:100%;position:relative}
-.top{display:flex;justify-content:space-between;align-items:flex-start;padding:6px 8px 0}
-.top img{width:140px;height:76px;object-fit:contain;object-position:left top}
-.contacto{display:grid;grid-template-columns:155px 160px;gap:10px 8px;margin-right:30px}
-.ct{display:flex;gap:6px;align-items:flex-start}.ct b{display:block;font-size:8pt}.ct span{display:block;font-size:6.8pt;line-height:1.45}
-.ico{display:grid;place-items:center;width:20px;height:20px;border:1.6px solid ${azul};border-radius:50%;flex-shrink:0}
-.ico svg{width:11px;height:11px;fill:none;stroke:${azul};stroke-width:2.2}
-h1{font-size:19pt;font-weight:700;text-align:right;margin:14px 10px 6px;letter-spacing:.2px}
-.cab{display:grid;grid-template-columns:58fr 42fr;gap:10px}
-.banda{background:${azul};color:#fff;min-height:58px;padding:7px 10px;font-weight:700;font-size:7.5pt;text-transform:uppercase}
-.meta{display:grid;grid-template-columns:62px 157px 1fr;padding:12px 10px 0}.meta b{display:block;font-size:7.5pt}.meta span{font-size:7.5pt}
-.datos .et{display:inline-block;background:${azul};color:#fff;font-weight:700;font-size:7.5pt;padding:6px 11px}
-.datos .d1{font-size:13pt;font-weight:700;margin-top:9px;text-transform:uppercase}.datos .d2{font-size:10pt;font-weight:700;margin-top:2px;text-transform:uppercase}.datos .ex{font-size:7.5pt;margin-top:2px}
-table{width:calc(100% - 20px);margin:22px 10px 0;border-collapse:collapse;table-layout:fixed}thead{display:table-header-group}
-th{background:${azul};color:#fff;font-weight:700;font-size:7.5pt;text-align:left;padding:7px 8px}th.n{text-align:right}
-td{background:#f2f2f2;padding:8px;vertical-align:middle;font-size:7pt}tr{break-inside:avoid}
-td.prod{vertical-align:top}.prod b{display:block;font-size:7.5pt;text-transform:uppercase;margin-bottom:6px}.des{text-transform:uppercase;margin-bottom:10px;white-space:pre-line;line-height:1.6}.esp{font-size:6.6pt;line-height:1.35}
-td.n{text-align:right;white-space:nowrap}td.q{font-weight:700}td.sku{vertical-align:top}
-.pie{display:grid;grid-template-columns:1fr 208px;gap:20px;margin:0 10px;break-inside:avoid}
-.pago{padding:7px 6px 0;font-size:7.5pt}.pago .mp{margin-bottom:12px}.pago .db{margin-bottom:2px}
-.tot{padding-top:2px}.imp{display:flex;justify-content:space-between;padding:7px 6px;border-bottom:1px solid #d9d9d9;font-size:7.5pt}
-.imp .iva{font-size:5.5pt;vertical-align:super}.imp.total{background:${azul};color:#fff;font-weight:700;border:0;padding:8px 6px;margin-top:6px}.imp.total small{font-size:6pt}
-.terminos{margin:18px 10px 0;font-size:7.5pt;line-height:1.38;break-inside:avoid}.terminos p.ti{margin-bottom:2px}
-.gracias{background:${azul};color:#fff;text-align:center;font-size:10pt;padding:9px;margin-top:6px;break-inside:avoid}
+.sheet{width:580.4pt;position:relative}
+.top{position:relative;height:90.4pt}
+.top img{position:absolute;left:9pt;top:17.4pt;width:114.6pt;height:60pt;object-fit:contain;object-position:left center}
+.top .nom{position:absolute;left:9pt;top:30pt;font-size:16pt;font-weight:700}
+.contacto{position:absolute;left:250.8pt;top:9.8pt;display:grid;grid-template-columns:145.2pt 150pt;grid-auto-rows:28.8pt}
+.ct{display:flex;align-items:center;gap:4.8pt;align-self:start}
+.ico{display:grid;place-items:center;width:18.6pt;height:19.2pt;border:1.9pt solid ${azul};border-radius:50%;flex-shrink:0}
+.ico svg{width:9.4pt;height:9.4pt;fill:${azul}}
+.tx b{display:block;font-size:8.4pt;line-height:9.3pt}.tx span{display:block;font-size:7.14pt;line-height:12pt;max-width:100pt}
+.ct:nth-child(even) .tx b{margin-bottom:1.8pt}.tx.dir span{text-transform:uppercase}
+h1{margin:0;padding-right:9pt;text-align:right;font-size:21.61pt;line-height:21.61pt;font-weight:700}
+.cab{display:grid;grid-template-columns:338.5pt 232.9pt;column-gap:9pt;margin-top:6.85pt;align-items:start}
+.cab>div{padding-bottom:6pt}
+.banda{background:${azul};color:#fff;height:52.9pt;padding:6pt 9.6pt;font-weight:700;line-height:9.6pt;text-transform:uppercase;overflow:hidden}
+.meta{display:grid;grid-template-columns:56.4pt 141.1pt auto;padding-left:9.6pt;margin-top:9.66pt}.meta b,.meta span{display:block}
+.et{display:inline-block;background:${azul};color:#fff;font-weight:700;line-height:9.6pt;padding:6pt 9.6pt}
+.d1{font-size:14.4pt;line-height:1.15;margin-top:11.4pt;text-transform:uppercase}.d1.pg{font-weight:700}
+.d2{font-size:10.8pt;line-height:1.15;font-weight:700;margin-top:4.8pt;text-transform:uppercase}
+.ex{font-size:7.14pt;line-height:12pt}.d2+.ex,.d1+.ex{margin-top:4pt}
+.prods{width:562.4pt;margin:13.1pt 9pt 0;border-collapse:collapse;table-layout:fixed}.prods thead{display:table-header-group}
+.prods th{background:${azul};color:#fff;font-weight:700;line-height:9.6pt;padding:6pt 4.8pt;text-align:left}
+.prods th.c{text-align:center}.prods th.n{text-align:right}
+.prods td{background:#f9f9f9;padding:6pt 4.8pt;line-height:9.6pt;vertical-align:middle}.prods tr{break-inside:avoid}
+td.prod{vertical-align:top}.prod b{display:block;text-transform:uppercase}
+.des{font-size:7.14pt;line-height:12pt;margin-top:4.8pt;max-width:300pt;text-transform:uppercase;white-space:pre-line}
+.esp{font-size:7.14pt;line-height:9.6pt;margin-top:12.1pt;margin-bottom:1.9pt}
+td.sku{text-align:center;vertical-align:top}td.n{text-align:right;white-space:nowrap}td.q{text-align:center;font-weight:700}
+.pie{display:grid;grid-template-columns:375.1pt 187.3pt;margin:0 9pt;padding-bottom:3.9pt}
+.pago{padding:4.8pt 4.8pt 0}.pago .db{margin-top:9.6pt}.pago .tm{margin-top:12pt}.pago .tl{max-width:290pt}
+.tot{border-collapse:collapse;width:187.3pt;align-self:start;table-layout:fixed}.tot td{padding:6pt 5pt 6pt 4.6pt;line-height:9.6pt;background:#fff}
+.tot td:first-child{width:75.7pt}.tot td:last-child{text-align:right}.tot tr+tr td{border-top:.6pt solid #ddd}
+.tot .iva{font-size:6.72pt;position:relative;top:-1.2pt}
+.tot tr.total td{background:${azul};color:#fff;font-weight:700}.tot small{font-size:7.14pt;font-weight:700}
+.gracias{background:${azul};color:#fff;text-align:center;font-size:10.8pt;line-height:12pt;padding:9.3pt 0;break-inside:avoid}
 .marca{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;pointer-events:none;z-index:5}.marca span{transform:rotate(-30deg);font:700 44px Arial,sans-serif;letter-spacing:4px;color:rgba(229,72,77,.22);border:6px solid rgba(229,72,77,.22);padding:8px 28px;white-space:nowrap}
-@media screen{body{background:#edf0f5}.sheet{width:816px;min-height:1056px;margin:auto;padding:30px 24px;background:#fff}}
+@media screen{body{background:#edf0f5}.sheet{width:612pt;min-height:792pt;margin:auto;padding:16pt 15.6pt 16pt 16pt;background:#fff}}
 </style></head><body><main class="sheet" data-plantilla="pre">
-<div class="top">${cfg.logo ? `<img src="${esc(cfg.logo)}" alt="${t(cfg.nombre)}">` : `<b style="font-size:16pt">${t(cfg.nombre)}</b>`}<div class="contacto">${contacto}</div></div>
+<div class="top">${cfg.logo ? `<img src="${esc(cfg.logo)}" alt="${t(cfg.nombre)}">` : `<b class="nom">${t(cfg.nombre)}</b>`}<div class="contacto">${contacto}</div></div>
 <h1>COTIZACIÓN</h1>
-<div class="cab"><div><div class="banda">${t(nombreBanda)}</div>
+<div class="cab"><div><div class="banda">${t(banda)}</div>
 <div class="meta"><div><b>FOLIO</b><span>${t(d.folio)}</span></div><div><b>${t(cfg.etiqueta_atiende || 'Vendedor')}</b><span>${t((d.atiende || '').toUpperCase())}</span></div><div><b>Fecha</b><span>${t(fechaPre(f))}</span></div></div></div>
-<div class="datos"><span class="et">DATOS</span><p class="d1">${t(datos1)}</p>${datos2 ? `<p class="d2">${t(datos2)}</p>` : ''}${extras.map(x => `<p class="ex">${t(x)}</p>`).join('')}</div></div>
-<table><colgroup><col style="width:7%"><col style="width:63%"><col style="width:11%"><col style="width:6%"><col style="width:13%"></colgroup>
-<thead><tr><th>SKU</th><th>Productos</th><th class="n">Precio</th><th>#</th><th class="n">Total</th></tr></thead><tbody>${productos}</tbody></table>
-<div class="pie"><div class="pago"><p class="mp"><b>Método de pago:</b> ${t(cfg.met)}</p>${banco ? `<p class="db"><b>Datos Bancarios:</b></p>${banco}` : ''}${c.notasCliente ? `<p style="margin-top:8px;white-space:pre-line"><b>Notas:</b> ${t(c.notasCliente)}</p>` : ''}</div>
-<div class="tot">${fila('Subtotal', pesos(tot.subtotal))}${tot.descuento ? fila(`Descuento (${c.descuentoPct}%)`, '-' + pesos(tot.descuento)) : ''}${fila('+IVA <span class="iva">(16%)</span>', pesos(tot.iva))}${fila('Total', `${pesos(tot.total)} <small>MXN</small>`, 'total')}</div></div>
-${terminos.length ? `<section class="terminos"><p class="ti">Términos:</p>${terminos.map(x => x.startsWith('-') ? `<p>- ${t(x.slice(1).trim())}</p>` : `<p>• ${t(x)}</p>`).join('')}</section>` : ''}
+<div class="datos"><span class="et">DATOS</span><p class="d1${publico ? ' pg' : ''}">${t(datos1)}</p>${datos2 ? `<p class="d2">${t(datos2)}</p>` : ''}${extras.map(x => `<p class="ex">${t(x)}</p>`).join('')}</div></div>
+<table class="prods"><colgroup><col style="width:32.4pt"><col style="width:396.7pt"><col style="width:47.5pt"><col style="width:22.8pt"><col style="width:63pt"></colgroup>
+<thead><tr><th class="c">SKU</th><th>Productos</th><th class="n">Precio</th><th class="c">#</th><th class="n">Total</th></tr></thead><tbody>${productos}</tbody></table>
+<div class="pie"><div class="pago"><p><b>Método de pago:</b> ${t(cfg.met)}</p>${banco ? `<p class="db"><b>Datos Bancarios:</b></p>${banco}` : ''}${c.notasCliente ? `<p class="tm" style="white-space:pre-line"><b>Notas:</b> ${t(c.notasCliente)}</p>` : ''}
+${terminos.length ? `<div class="tl"><p class="tm">Términos:</p>${terminos.map(x => x.startsWith('-') ? `<p>- ${t(x.slice(1).trim())}</p>` : `<p>• ${t(x)}</p>`).join('')}</div>` : ''}</div>
+<table class="tot">${fila('Subtotal', pesos(tot.subtotal))}${tot.descuento ? fila(`Descuento (${c.descuentoPct}%)`, '-' + pesos(tot.descuento)) : ''}${fila('+IVA <span class="iva">(16%)</span>', pesos(tot.iva))}${fila('Total', `${pesos(tot.total)} <small>MXN</small>`, 'total')}</table></div>
 <div class="gracias">Gracias por hacer negocios con nosotros</div>
 ${d.borrador ? '<div class="marca"><span>BORRADOR · NO ENVIAR</span></div>' : ''}</main></body></html>`;
 }

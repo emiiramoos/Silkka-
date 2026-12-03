@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { useParams } from 'react-router-dom';
+import { Link } from '../empresa.tsx';
 import { ArrowLeft, MessageCircle, Users } from 'lucide-react';
 import { api } from '../api.ts';
 import { pesos } from '../../../src/shared/calculo.ts';

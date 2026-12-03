@@ -4,10 +4,13 @@ export class ErrorApi extends Error {
   }
 }
 
-export async function api<T = any>(ruta: string, opciones: { metodo?: string; body?: unknown } = {}): Promise<T> {
+export async function api<T = any>(ruta: string, opciones: { metodo?: string; body?: unknown; empresa?: string | null } = {}): Promise<T> {
+  const clave = opciones.empresa === undefined ? location.pathname.split('/')[1] : opciones.empresa;
+  const headers: Record<string, string> = opciones.body ? { 'content-type': 'application/json' } : {};
+  if (clave && ['silkka', 'pre'].includes(clave)) headers['x-empresa'] = clave;
   const r = await fetch('/api' + ruta, {
     method: opciones.metodo ?? (opciones.body ? 'POST' : 'GET'),
-    headers: opciones.body ? { 'content-type': 'application/json' } : {},
+    headers,
     body: opciones.body ? JSON.stringify(opciones.body) : undefined,
     credentials: 'same-origin',
   });

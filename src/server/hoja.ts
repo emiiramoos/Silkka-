@@ -49,6 +49,8 @@ const t = (s: unknown) => esc(sinEmoji(s));
 
 const e = process.env;
 export const config = () => ({
+  nombre: 'SILKKA',
+  logo: 'silkka',
   acc: e.ACCENT_COLOR || '#00a3ff',
   tel: e.SILKKA_TEL || '',
   mail: e.SILKKA_MAIL || '',
@@ -130,7 +132,7 @@ export function hojaHTML(d: DatosHoja, cfg: ConfigHoja = config()): string {
   ];
   const cl = d.cliente;
 
-  const sheet = `<div class="sh"><img src="${LOGO}" alt="SILKKA"><div class="tt"><h2>COTIZACIÓN</h2><div class="fo">Folio <b>${t(d.folio)}</b></div></div></div>
+  const sheet = `<div class="sh">${cfg.logo ? `<img src="${esc(cfg.logo === 'silkka' ? LOGO : cfg.logo)}" alt="${t(cfg.nombre)}">` : `<h2>${t(cfg.nombre)}</h2>`}<div class="tt"><h2>COTIZACIÓN</h2><div class="fo">Folio <b>${t(d.folio)}</b></div></div></div>
   ${contact ? `<div class="cbar">${contact}</div>` : ''}
   <div class="meta"><div class="cl"><h3>${t(cl.empresaEvento || cl.nombre) || '&nbsp;'}</h3>${cl.empresaEvento && cl.nombre ? `<p><span>Contacto</span><b>${t(cl.nombre)}</b></p>` : ''}${cl.telefono ? `<p><span>Teléfono</span>${t(cl.telefono)}</p>` : ''}${cl.requiereFactura ? `<p><span>Razón social</span>${t(cl.razonSocial)}</p><p><span>RFC</span>${t(cl.rfc)}</p>` : ''}${cl.correo ? `<p><span>Correo</span>${t(cl.correo)}</p>` : ''}</div>
   <div class="dt"><span>Fecha</span><b>${t(fecha(f))}</b><span>Válida hasta</span><b>${t(fecha(vence))}</b>${d.atiende ? `<span>Atiende</span><b>${t(d.atiende)}</b>` : ''}${c.entrega ? `<span>Entrega</span><b>${t(c.entrega)}</b>` : ''}</div></div>

@@ -1,5 +1,8 @@
+import { SelectorEmpresa, useEmpresa } from '../empresa.tsx';
+import { Buscador } from './Buscador.tsx';
 import type { ReactNode } from 'react';
-import { NavLink, Link, useLocation } from 'react-router-dom';
+import { useLocation } from 'react-router-dom';
+import { NavLink, Link } from '../empresa.tsx';
 import { Home, FileText, Users, UserCog, LogOut, Plus } from 'lucide-react';
 import { api } from '../api.ts';
 import { useYo } from '../main.tsx';
@@ -14,9 +17,11 @@ const NAV = [
 
 export function Marco({ children }: { children: ReactNode }) {
   const yo = useYo();
+  const { empresa } = useEmpresa();
+  const nav = yo.rol === 'dueno' ? [...NAV, { a: '/empresas', t: 'Empresas', i: Users }] : NAV;
   const { pathname } = useLocation();
   // "Cotizaciones" no se marca cuando estás creando una nueva
-  const activo = (a: string, isActive: boolean) => isActive && !(a === '/cotizaciones' && pathname === '/cotizaciones/nueva');
+  const activo = (a: string, isActive: boolean) => isActive && !(a === '/cotizaciones' && pathname === `/${empresa.clave}/cotizaciones/nueva`);
   const salir = async () => {
     await api('/salir', { metodo: 'POST' });
     location.href = '/';
@@ -26,13 +31,13 @@ export function Marco({ children }: { children: ReactNode }) {
       {/* Barra lateral (computadora) */}
       <aside className="fixed inset-y-0 left-0 hidden w-64 flex-col bg-tinta text-white md:flex">
         <Link to="/" className="flex items-center gap-3 px-6 pt-7 pb-6">
-          <img src="/logo-silkka-blanco.png" alt="SILKKA" className="h-12" />
           <div className="leading-tight">
-            <div className="font-display text-lg font-bold tracking-wide">SILKKA</div>
+            <div className="font-display text-lg font-bold tracking-wide">NEXUZ</div>
             <div className="text-xs text-neutral-400">Cotizaciones</div>
           </div>
         </Link>
         <div className="px-4">
+          <div className="mb-4"><SelectorEmpresa /></div>
           <Link
             to="/cotizaciones/nueva"
             className="mb-5 flex min-h-11 items-center justify-center gap-2 rounded-xl bg-acento font-semibold text-tinta hover:bg-[#25b1ff]"
@@ -41,7 +46,7 @@ export function Marco({ children }: { children: ReactNode }) {
           </Link>
         </div>
         <nav className="flex flex-col gap-1 px-3">
-          {NAV.map(({ a, t, i: I, fin }) => (
+          {nav.map(({ a, t, i: I, fin }) => (
             <NavLink
               key={a}
               to={a}
@@ -75,22 +80,23 @@ export function Marco({ children }: { children: ReactNode }) {
       {/* Encabezado (celular) */}
       <header className="sticky top-0 z-30 flex items-center justify-between bg-tinta px-4 py-3 text-white md:hidden">
         <Link to="/" className="flex items-center gap-2">
-          <img src="/logo-silkka-blanco.png" alt="SILKKA" className="h-8" />
-          <span className="font-display font-bold">Cotizaciones</span>
+          <span className="font-display font-bold">NEXUZ</span>
         </Link>
+        <div className="mx-2 flex-1"><SelectorEmpresa /></div>
         <button onClick={salir} aria-label="Cerrar sesión" className="grid size-10 place-items-center rounded-lg text-neutral-400">
           <LogOut className="size-5" />
         </button>
       </header>
 
+      <div className="relative z-40 mx-auto max-w-7xl px-4 pt-4 md:px-8"><Buscador superior /></div>
       <main className="mx-auto max-w-7xl px-4 pt-5 pb-[calc(var(--alto-barra)+env(safe-area-inset-bottom)+24px)] md:px-8 md:pt-8 md:pb-12">{children}</main>
 
       {/* Navegación inferior (celular): 5 destinos iguales, "Nueva" incluido */}
       <nav
         aria-label="Principal"
-        className="fixed inset-x-0 bottom-0 z-30 grid h-[calc(var(--alto-barra)+env(safe-area-inset-bottom))] grid-cols-5 gap-1 border-t border-neutral-200 bg-white px-1 pt-1 pb-[calc(env(safe-area-inset-bottom)+4px)] md:hidden"
+        className="fixed inset-x-0 bottom-0 z-30 grid h-[calc(var(--alto-barra)+env(safe-area-inset-bottom))] grid-flow-col auto-cols-fr gap-1 border-t border-neutral-200 bg-white px-1 pt-1 pb-[calc(env(safe-area-inset-bottom)+4px)] md:hidden"
       >
-        {[...NAV.slice(0, 2), { a: '/cotizaciones/nueva', t: 'Nueva', i: Plus, fin: true }, ...NAV.slice(2)].map(({ a, t, i: I, fin }) => (
+        {[...NAV.slice(0, 2), { a: '/cotizaciones/nueva', t: 'Nueva', i: Plus, fin: true }, ...nav.slice(2)].map(({ a, t, i: I, fin }) => (
           <NavLink
             key={a}
             to={a}

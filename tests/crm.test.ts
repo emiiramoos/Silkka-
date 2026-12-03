@@ -1,3 +1,12 @@
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { crearUsuario } from '../src/server/auth.ts';
+import { empresa, editarEmpresa } from '../src/server/empresas.ts';
+import { DatabaseSync } from 'node:sqlite';
+import { mkdtempSync, rmSync, readFileSync } from 'node:fs';
+import { config } from '../src/server/hoja.ts';
+import { crearCotizacion } from '../src/server/cotizaciones.ts';
+import { clienteSchema } from '../src/shared/tipos.ts';
 import { describe, expect, it, beforeEach, vi } from 'vitest';
 import { calcularTotales, aCentavos } from '../src/shared/calculo.ts';
 import { abrirDB, migrar, type DB } from '../src/server/db.ts';
@@ -173,10 +182,10 @@ describe('flujo de aprobación', () => {
   });
 
   it('una versión manual conserva el banco desde su creación', async () => {
-    process.env.SILKKA_BANCO = 'Banco Uno';
+    db.prepare("UPDATE empresas SET banco='Banco Uno' WHERE clave='silkka'").run();
     const { json } = await pedir('equipo', 'POST', '/api/cotizaciones', nueva);
     await pedir('dueno', 'POST', `/api/cotizaciones/${json.id}/accion`, { accion: 'visto_bueno', version: 1 });
-    process.env.SILKKA_BANCO = 'Banco Dos';
+    db.prepare("UPDATE empresas SET banco='Banco Dos' WHERE clave='silkka'").run();
     const html = await (await hoja(json.id, 1)).text();
     delete process.env.SILKKA_BANCO;
     expect(html).toContain('Banco Uno');
@@ -271,7 +280,7 @@ describe('flujo de aprobación', () => {
   it('los clientes ocasionales no se fusionan ni aparecen en Clientes, y pueden guardarse después', async () => {
     const a = (await pedir('equipo','POST','/api/cotizaciones',nueva)).json;
     await pedir('equipo','POST','/api/cotizaciones',nueva);
-    const publico = (await pedir('equipo','POST','/api/cotizaciones',{publicoGeneral:true,contenido:nueva.contenido})).json;
+    const publico = (await pedir('equipo','POST','/api/cotizaciones',{publicoGeneral:true,titulo:'Venta de mostrador',contenido:nueva.contenido})).json;
     expect((await pedir('equipo','GET','/api/clientes')).json).toEqual([]);
     expect(db.prepare('SELECT id FROM clientes').all()).toHaveLength(3);
     const c = (await pedir('equipo','GET',`/api/cotizaciones/${a.id}`)).json.cliente;
@@ -475,6 +484,8 @@ describe('flujo de aprobación', () => {
     const a = (await pedir('equipo','POST','/api/cotizaciones',nueva)).json;
     const anterior = await (await hoja(a.id,1)).text();
     db.exec(`PRAGMA foreign_keys=OFF;
+      DROP TABLE usuario_empresas;
+      DROP TRIGGER usuario_accesos;
       DELETE FROM usuarios WHERE rol='agente';
       CREATE TABLE usuarios_viejos (
         id INTEGER PRIMARY KEY,nombre TEXT NOT NULL,email TEXT NOT NULL UNIQUE COLLATE NOCASE,
@@ -491,7 +502,218 @@ describe('flujo de aprobación', () => {
     expect(db.prepare("SELECT id FROM usuarios WHERE rol='agente'").all()).toHaveLength(1);
     expect((await pedir('equipo','GET',`/api/cotizaciones/${a.id}`)).json.envio).toBe('lista');
   });
+  it('mantiene folios independientes y no mezcla listas, métricas, fichas ni búsquedas', async () => {
+    const a = (await pedir('equipo', 'POST', '/api/cotizaciones', { ...nueva, guardarCliente: true })).json;
+    const b = (await pedir('equipo', 'POST', '/api/cotizaciones', { ...nueva, empresa: 'pre', guardarCliente: true, titulo: 'Uniformes únicos' })).json;
+    const c = (await pedir('equipo', 'POST', '/api/cotizaciones', nueva)).json;
+    expect([a.folio, b.folio, c.folio]).toEqual(['SLK-0001', 'PRE-0001', 'SLK-0002']);
+    const detalle = (await pedir('equipo', 'GET', `/api/cotizaciones/${b.id}?empresa=pre`)).json;
+    expect((await pedir('equipo', 'GET', '/api/cotizaciones?empresa=silkka')).json.map((x: any) => x.id)).toEqual([c.id, a.id]);
+    expect((await pedir('equipo', 'GET', '/api/clientes?empresa=silkka')).json.map((x: any) => x.id)).not.toContain(detalle.cliente.id);
+    expect((await pedir('equipo', 'GET', '/api/resumen?empresa=pre')).json.mes.n).toBe(1);
+    expect((await pedir('equipo', 'GET', `/api/cotizaciones/${b.id}?empresa=silkka`)).status).toBe(404);
+    expect((await pedir('equipo', 'GET', `/api/clientes/${detalle.cliente.id}?empresa=silkka`)).status).toBe(404);
+    const buscar = (await pedir('equipo', 'GET', '/api/buscar?empresa=silkka&q=uniformes')).json;
+    expect(buscar.cotizaciones).toEqual([]);
+    expect((await pedir('equipo', 'POST', '/api/cotizaciones', { ...nueva, clienteId: detalle.cliente.id })).status).toBe(403);
+    migrar(db);
+    expect((await pedir('equipo', 'POST', '/api/cotizaciones', { ...nueva, empresa: 'pre' })).json.folio).toBe('PRE-0002');
+  });
+
+  it('valida acceso en todas las rutas de registros, pagos, hojas y automatización', async () => {
+    const b = (await pedir('equipo', 'POST', '/api/cotizaciones', { ...nueva, empresa: 'pre', guardarCliente: true })).json;
+    const cl = (await pedir('equipo', 'GET', `/api/cotizaciones/${b.id}`)).json.cliente;
+    const usuarios = (await pedir('dueno', 'GET', '/api/usuarios')).json;
+    const equipo = usuarios.find((u: any) => u.rol === 'equipo');
+    const agente = usuarios.find((u: any) => u.rol === 'agente');
+    expect((await pedir('equipo', 'PUT', `/api/usuarios/${equipo.id}/empresas`, { empresas: ['silkka'] })).status).toBe(403);
+    await pedir('dueno', 'PUT', `/api/usuarios/${equipo.id}/empresas`, { empresas: ['silkka'] });
+    migrar(db);
+    expect((await pedir('equipo', 'GET', '/api/empresas')).json.map((e: any) => e.clave)).toEqual(['silkka']);
+    for (const [metodo, ruta, body] of [
+      ['GET', '/api/cotizaciones?empresa=pre', undefined],
+      ['POST', '/api/cotizaciones', { ...nueva, empresa: 'pre' }],
+      ['GET', '/api/clientes?empresa=pre', undefined],
+      ['POST', '/api/clientes?empresa=pre', nueva.cliente],
+      ['GET', '/api/clientes/buscar-telefono?empresa=pre&tel=9981234567', undefined],
+      ['GET', '/api/resumen?empresa=pre', undefined],
+      ['GET', '/api/buscar?empresa=pre&q=Ana', undefined],
+      ['GET', `/api/cotizaciones/${b.id}`, undefined],
+      ['GET', `/api/cotizaciones/${b.id}.0`, undefined],
+      ['PUT', `/api/cotizaciones/${b.id}`, { contenido: nueva.contenido, version: 1 }],
+      ['POST', `/api/cotizaciones/${b.id}/accion`, { accion: 'enviar', version: 1 }],
+      ['POST', `/api/cotizaciones/${b.id}/pagos`, pago],
+      ['POST', `/api/cotizaciones/${b.id}/notas`, { texto: 'Nota' }],
+      ['GET', `/api/cotizaciones/${b.id}/hoja?v=1`, undefined],
+      ['GET', `/api/cotizaciones/${b.id}/pdf?v=1`, undefined],
+      ['GET', `/api/clientes/${cl.id}`, undefined],
+      ['PUT', `/api/clientes/${cl.id}`, nueva.cliente],
+      ['POST', `/api/clientes/${cl.id}/guardar`, {}],
+      ['PUT', `/api/clientes/${cl.id}/notas`, { notas: 'Nota' }],
+    ] as const) expect((await pedir('equipo', metodo, ruta, body)).status, ruta).toBe(403);
+    await pedir('dueno', 'PUT', `/api/usuarios/${agente.id}/empresas`, { empresas: ['silkka'] });
+    expect((await pedir(null, 'POST', '/api/v1/cotizaciones', { ...nueva, empresa: 'pre' }, { authorization: 'Bearer token-de-prueba-123' })).status).toBe(403);
+  });
+
+  it('el agente reutiliza teléfono y referencia solo dentro de la empresa elegida', async () => {
+    const slk = (await pedir('equipo', 'POST', '/api/clientes', nueva.cliente)).json;
+    const pre = (await pedir('equipo', 'POST', '/api/clientes?empresa=pre', nueva.cliente)).json;
+    const h = { authorization: 'Bearer token-de-prueba-123' };
+    const entrada = { ...nueva, referenciaExterna: 'pedido-12' };
+    const a = await pedir(null, 'POST', '/api/v1/cotizaciones', entrada, h);
+    const b = await pedir(null, 'POST', '/api/v1/cotizaciones', { ...entrada, empresa: 'pre' }, h);
+    const repetida = await pedir(null, 'POST', '/api/v1/cotizaciones', { ...entrada, empresa: 'pre' }, h);
+    expect([a.status, b.status, repetida.status]).toEqual([201, 201, 200]);
+    expect(repetida.json.id).toBe(b.json.id);
+    expect((await pedir('equipo', 'GET', `/api/cotizaciones/${a.json.id}`)).json.cliente.id).toBe(slk.id);
+    expect((await pedir('equipo', 'GET', `/api/cotizaciones/${b.json.id}`)).json.cliente.id).toBe(pre.id);
+    expect(b.json.folio).toBe('PRE-0001');
+  });
+
+  it('exige título para público, conserva su contacto opcional y permite editar el título', async () => {
+    const publico = { publicoGeneral: true, contenido: nueva.contenido };
+    expect((await pedir('equipo', 'POST', '/api/cotizaciones', publico)).status).toBe(400);
+    const a = (await pedir('equipo', 'POST', '/api/cotizaciones', { ...publico, titulo: 'Gorras evento', cliente: nueva.cliente })).json;
+    const antes = (await pedir('equipo', 'GET', `/api/cotizaciones/${a.id}`)).json;
+    expect(antes.cliente.nombre).toBe('Ana');
+    expect(antes.cliente.telefono).toBe(nueva.cliente.telefono);
+    expect((await pedir('equipo', 'PUT', `/api/cotizaciones/${a.id}`, { contenido: nueva.contenido, version: 1, titulo: '' })).status).toBe(400);
+    expect((await pedir('equipo', 'PUT', `/api/cotizaciones/${a.id}`, { contenido: nueva.contenido, version: 1, titulo: 'Gorras Coco Bongo' })).status).toBe(200);
+    const despues = (await pedir('equipo', 'GET', `/api/cotizaciones/${a.id}`)).json;
+    expect(despues.titulo).toBe('Gorras Coco Bongo');
+    expect(despues.cliente).toEqual(antes.cliente);
+    expect(await (await hoja(a.id, 2)).text()).not.toContain('Gorras Coco Bongo');
+  });
+
+  it('busca por grupos sin acentos, con RFC y folios parciales, ocho resultados y ver todas', async () => {
+    const cl = (await pedir('equipo', 'POST', '/api/clientes', { ...nueva.cliente, nombre: 'José Álvarez', empresaEvento: 'México', ...fiscal })).json;
+    for (let i = 1; i <= 12; i++) await pedir('equipo', 'POST', '/api/cotizaciones', { clienteId: cl.id, titulo: `Promoción ${i}`, contenido: nueva.contenido });
+    const buscar = async (q: string, todas = false) => (await pedir('equipo', 'GET', `/api/buscar?empresa=silkka&q=${encodeURIComponent(q)}${todas ? '&todas=1' : ''}`)).json;
+    const porCliente = await buscar('JOSE ALV');
+    expect(porCliente.clientes).toHaveLength(1);
+    expect(porCliente.cotizaciones).toEqual([]);
+    expect(porCliente.cotizacionesClientes).toHaveLength(8);
+    expect(porCliente.totales.cotizacionesClientes).toBe(12);
+    expect((await buscar('jose', true)).cotizacionesClientes).toHaveLength(12);
+    expect((await buscar('promocion')).cotizaciones).toHaveLength(8);
+    expect((await buscar(fiscal.rfc.toLowerCase())).cotizacionesClientes).toHaveLength(8);
+    for (const q of ['12', '0012', 'slk-12']) expect((await buscar(q)).cotizaciones.map((x: any) => x.folio)).toContain('SLK-0012');
+    expect((await pedir('equipo', 'GET', '/api/clientes?q=jose')).json).toHaveLength(1);
+    expect((await pedir('equipo', 'GET', '/api/cotizaciones?q=promocion')).json).toHaveLength(12);
+    expect((await buscar('%')).cotizaciones).toHaveLength(0);
+  });
+
+  it('solo el dueño edita empresas y la hoja congela datos, color y nombre de PRE', async () => {
+    const empresas = (await pedir('dueno', 'GET', '/api/empresas')).json;
+    const { id, clave, siguiente_folio, prefijo_folio, activa, ...datos } = empresas.find((e: any) => e.clave === 'pre');
+    const entrada = { ...datos, banco: 'Banco PRE', tel: '5551234567', nombre: 'Uniformes PRE', color: '#1f2a6b' };
+    expect((await pedir('equipo', 'PUT', '/api/empresas/pre', entrada)).status).toBe(403);
+    expect((await pedir('dueno', 'PUT', '/api/empresas/pre', { ...entrada, siguiente_folio: 1 })).status).toBe(400);
+    expect((await pedir('dueno', 'PUT', '/api/empresas/pre', entrada)).status).toBe(200);
+    const a = (await pedir('equipo', 'POST', '/api/cotizaciones', { ...nueva, empresa: 'pre' })).json;
+    const html = await (await hoja(a.id, 1)).text();
+    for (const texto of ['Uniformes PRE', 'Banco PRE', '5551234567', '--acc:#1f2a6b']) expect(html.includes(texto)).toBe(true);
+    expect(html.includes('alt="SILKKA"')).toBe(false);
+    await pedir('dueno', 'PUT', '/api/empresas/pre', { ...entrada, banco: 'Banco cambiado' });
+    expect(await (await hoja(a.id, 1)).text()).toBe(html);
+    const respuesta = await app.request('/api/empresas/pre/hoja', { headers: { cookie: cookies.dueno } });
+    expect((await respuesta.text()).includes('Banco cambiado')).toBe(true);
+  });
+
   it('sin sesión no se ve nada', async () => {
     expect((await pedir(null, 'GET', '/api/cotizaciones')).status).toBe(401);
+  });
+});
+
+describe('migración de la base anterior a NEXUZ', () => {
+  it('guarda logos en el directorio de la BD y congela la imagen en la versión', () => {
+    const carpeta = mkdtempSync(join(tmpdir(), 'nexuz-logo-'));
+    const db = abrirDB(join(carpeta, 'crm.db'));
+    try {
+      const e = empresa(db, 'pre');
+      const { id, clave, siguiente_folio, prefijo_folio, activa, ...datos } = e;
+      const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=';
+      const logo = 'data:image/png;base64,' + png;
+      editarEmpresa(db, 'pre', { ...datos, logo });
+      const guardada = empresa(db, 'pre');
+      expect(guardada.logo).toMatch(/^logo-pre-.*\.png$/);
+      expect(readFileSync(join(carpeta, guardada.logo)).toString('base64')).toBe(png);
+      const uid = crearUsuario(db, { nombre: 'Dueño', email: 'logo@ejemplo.mx', password: 'secreta123', rol: 'dueno' });
+      const c = crearCotizacion(db, { empresa: 'pre', titulo: 'Logo', cliente: { nombre: 'Cliente' }, contenido: contenido() }, { id: uid, nombre: 'Dueño', email: 'logo@ejemplo.mx', rol: 'dueno' });
+      const congelada = db.prepare('SELECT hoja FROM versiones WHERE cotizacion_id=?').get(c.id) as { hoja: string };
+      expect(JSON.parse(congelada.hoja).cfg.logo).toBe(logo);
+      editarEmpresa(db, 'pre', { ...datos, logo: '' });
+      expect(db.prepare('SELECT hoja FROM versiones WHERE cotizacion_id=?').get(c.id)).toEqual(congelada);
+      expect(() => editarEmpresa(db, 'pre', { ...datos, logo: 'data:image/png;base64,' + Buffer.alloc(1024 * 1024 + 1).toString('base64') })).toThrow();
+      expect(() => editarEmpresa(db, 'pre', { ...datos, logo: 'data:image/svg+xml;base64,PHN2Zz4=' })).toThrow();
+      expect(() => editarEmpresa(db, 'pre', { ...datos, logo: '../../archivo.png' })).toThrow();
+    } finally {
+      db.close();
+      rmSync(carpeta, { recursive: true, force: true });
+    }
+  });
+  it('conserva datos, hojas, pagos, eventos, sesiones y consecutivo; correrla dos veces no cambia permisos ni configuración', async () => {
+    const anterior = new DatabaseSync(':memory:');
+    anterior.exec(readFileSync(new URL('./fixtures/crm-anterior.sql', import.meta.url), 'utf8'));
+    anterior.exec(`PRAGMA foreign_keys=ON;
+      INSERT INTO usuarios(id,nombre,email,rol,hash) VALUES(7,'Dueño histórico','historico@ejemplo.mx','dueno','hash-conservado');
+      INSERT INTO sesiones VALUES('sesion-historica',7,'2099-01-01');
+      INSERT INTO folios VALUES(1,92);
+      INSERT INTO clientes(id,nombre,empresa_evento,telefono,guardado,notas) VALUES(21,'María López','Pedido histórico','9981234567',1,'Nota original');
+      INSERT INTO clientes(id,nombre,guardado) VALUES(22,'Cliente sin cotizaciones',0);`);
+    const cliente = clienteSchema.parse({ nombre: 'María López', telefono: '9981234567' });
+    const hojaGuardada = JSON.stringify({ cfg: { ...config(), ban: 'Banco histórico' }, atiende: 'Nombre histórico' });
+    anterior.prepare(`INSERT INTO cotizaciones(id,folio,cliente_id,titulo,estado,envio,contenido,total,piezas,creado_por,atiende,cliente_datos,version_aprobada,version_enviada,referencia_externa)
+      VALUES(31,'SLK-0087',21,'Pedido conservado','aprobada','enviada',?,812000,20,7,'Nombre histórico',?,1,1,'pedido-anterior')`)
+      .run(JSON.stringify(contenido()), JSON.stringify(cliente));
+    anterior.prepare('INSERT INTO versiones(cotizacion_id,version,cliente_datos,contenido,total,usuario_id,atiende,hoja) VALUES(31,1,?,?,812000,7,?,?)')
+      .run(JSON.stringify(cliente), JSON.stringify(contenido()), 'Nombre histórico', hojaGuardada);
+    anterior.exec(`INSERT INTO pagos(id,cotizacion_id,monto,tipo,metodo,fecha,nota,usuario_id)
+      VALUES(41,31,406000,'anticipo','transferencia','2026-01-02','Pago real conservado',7);
+      INSERT INTO eventos(id,cotizacion_id,tipo,mensaje,usuario_id) VALUES(51,31,'pago','Mensaje original',7);`);
+    const tablas = ['clientes', 'cotizaciones', 'versiones', 'pagos', 'eventos', 'sesiones'];
+    const antes = Object.fromEntries(tablas.map(t => [t, anterior.prepare(`SELECT * FROM ${t}`).all()]));
+    vi.stubEnv('SILKKA_BANCO', 'Banco inicial');
+    vi.stubEnv('SILKKA_TEL', '5559998888');
+    try {
+      migrar(anterior);
+      for (const tabla of tablas) {
+        const despues = anterior.prepare(`SELECT * FROM ${tabla}`).all();
+        expect(despues).toHaveLength(antes[tabla]!.length);
+        antes[tabla]!.forEach((fila, i) => expect(despues[i]).toMatchObject(fila));
+      }
+      expect(anterior.prepare('SELECT empresa_id FROM clientes').all()).toEqual([{ empresa_id: 1 }, { empresa_id: 1 }]);
+      expect(anterior.prepare('SELECT empresa_id FROM cotizaciones').all()).toEqual([{ empresa_id: 1 }]);
+      for (const tabla of ['pagos', 'eventos', 'versiones']) {
+        expect(anterior.prepare(`SELECT e.clave FROM ${tabla} h JOIN cotizaciones c ON c.id=h.cotizacion_id JOIN empresas e ON e.id=c.empresa_id`).all()).toEqual([{ clave: 'silkka' }]);
+      }
+      expect(anterior.prepare("SELECT banco,tel,siguiente_folio FROM empresas WHERE clave='silkka'").get()).toEqual({ banco: 'Banco inicial', tel: '5559998888', siguiente_folio: 93 });
+      expect(anterior.prepare('SELECT hoja FROM versiones').get()).toEqual({ hoja: hojaGuardada });
+      for (const tabla of ['clientes', 'cotizaciones']) expect(anterior.prepare(`PRAGMA table_info(${tabla})`).all().find(c => c.name === 'empresa_id')?.notnull).toBe(1);
+      anterior.exec("UPDATE empresas SET banco='Banco editado' WHERE clave='silkka'; DELETE FROM usuario_empresas WHERE usuario_id=7 AND empresa_id=2;");
+      migrar(anterior);
+      expect(anterior.prepare("SELECT banco FROM empresas WHERE clave='silkka'").get()).toEqual({ banco: 'Banco editado' });
+      expect(anterior.prepare('SELECT empresa_id FROM usuario_empresas WHERE usuario_id=7').all()).toEqual([{ empresa_id: 1 }]);
+      expect(anterior.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+      const usuario = { id: 7, nombre: 'Dueño histórico', email: 'historico@ejemplo.mx', rol: 'dueno' as const };
+      const siguiente = crearCotizacion(anterior, { titulo: 'Nueva', cliente, contenido: contenido() }, usuario);
+      expect(siguiente.folio).toBe('SLK-0093');
+      migrar(anterior);
+      expect(crearCotizacion(anterior, { titulo: 'Otra', cliente, contenido: contenido() }, usuario).folio).toBe('SLK-0094');
+      expect(crearCotizacion(anterior, { titulo: '', cliente, contenido: contenido(), referenciaExterna: 'pedido-anterior', origen: 'whatsapp' }, null)).toMatchObject({ id: 31, folio: 'SLK-0087', duplicada: true });
+    } finally {
+      vi.unstubAllEnvs();
+      anterior.close();
+    }
+  });
+});
+
+describe('búsqueda por folio', () => {
+  it('muestra primero el folio exacto', async () => {
+    const { rangoFolio, coincideFolio } = await import('../src/shared/busqueda.ts');
+    const folios = ['SLK-0013', 'SLK-0003', 'SLK-0030'].filter(f => coincideFolio(f, 'slk-3'));
+    folios.sort((a, b) => rangoFolio(a, 'slk-3') - rangoFolio(b, 'slk-3'));
+    expect(folios[0]).toBe('SLK-0003');
+    expect(rangoFolio('PRE-0003', 'slk-3')).toBe(2);
   });
 });

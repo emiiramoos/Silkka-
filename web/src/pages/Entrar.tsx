@@ -24,7 +24,7 @@ export function Entrar({ configurar, alEntrar }: { configurar: boolean; alEntrar
   return (
     <div className="grid min-h-dvh md:grid-cols-2">
       <div className="hidden flex-col justify-between bg-tinta p-12 text-white md:flex">
-        <img src="/logo-silkka-blanco.png" alt="SILKKA" className="h-20 self-start" />
+        <div className="font-display text-4xl font-bold">NEXUZ</div>
         <div>
           <h1 className="font-display text-5xl font-bold leading-tight">Todas tus cotizaciones, en un solo lugar.</h1>
           <p className="mt-4 max-w-md text-neutral-400">Revisa, aprueba y da seguimiento a cada cotización con tu equipo.</p>
@@ -35,7 +35,7 @@ export function Entrar({ configurar, alEntrar }: { configurar: boolean; alEntrar
       </div>
       <div className="flex items-center justify-center p-6">
         <form onSubmit={enviar} className="w-full max-w-sm">
-          <img src="/logo-silkka-negro.png" alt="SILKKA" className="mb-8 h-16 md:hidden" />
+          <div className="mb-8 font-display text-3xl font-bold md:hidden">NEXUZ</div>
           <h2 className="font-display text-3xl font-bold">{configurar ? 'Bienvenido' : 'Entrar'}</h2>
           <p className="mt-1 mb-6 text-neutral-500">
             {configurar ? 'Crea tu cuenta de dueño. Después podrás agregar a tu equipo.' : 'Usa el correo y la contraseña que te dio el dueño.'}

@@ -20,4 +20,4 @@ if (existsSync('dist/web/index.html')) {
 }
 
 const port = Number(process.env.PORT || 3000);
-serve({ fetch: app.fetch, port }, () => console.log(`CRM SILKKA listo en http://localhost:${port}`));
+serve({ fetch: app.fetch, port }, () => console.log(`NEXUZ listo en http://localhost:${port}`));

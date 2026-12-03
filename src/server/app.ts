@@ -1,3 +1,5 @@
+import { coincideFolio, rangoFolio } from '../shared/busqueda.ts';
+import { empresa, acceso, empresasDe, editarEmpresa, configEmpresa, normalizar } from './empresas.ts';
 import { Hono, type Context } from 'hono';
 import { getCookie, setCookie, deleteCookie } from 'hono/cookie';
 import { timingSafeEqual } from 'node:crypto';
@@ -18,7 +20,24 @@ function iguales(a: string, b: string) {
 import { hojaHTML } from './hoja.ts';
 import { htmlAPdf } from './pdf.ts';
 
-type Env = { Variables: { usuario: Usuario } };
+type Env = { Variables: { usuario: Usuario; empresaId: number } };
+interface ClienteBusqueda {
+  id: number;
+  nombre: string;
+  empresaEvento: string;
+  telefono: string;
+  rfc: string;
+}
+interface CotizacionBusqueda {
+  id: number;
+  folio: string;
+  titulo: string;
+  clienteId: number;
+  clienteNombre: string;
+  clienteEmpresa: string;
+  clienteTelefono: string;
+  clienteRfc: string;
+}
 const COOKIE = 'silkka_sesion';
 
 /** La cookie va con `Secure` siempre, salvo en la propia computadora (localhost) sin HTTPS. */
@@ -127,10 +146,101 @@ export function crearApp(db: DB) {
     if (!(db.prepare("SELECT id FROM usuarios WHERE id=? AND rol='dueno' AND activo=1").get(c.get('usuario').id))) throw new ErrorNegocio('Solo el dueño puede hacer esto.', 403);
   };
 
+
+  // Un solo control cubre detalle, versiones, PDF, pagos, notas y fichas.
+  app.use('/api/*', async (c, next) => {
+    if (!/^\/api\/(cotizaciones|clientes|resumen|buscar)(\/|$)/.test(c.req.path)) return next();
+    const coincidencia = /^\/api\/(cotizaciones|clientes)\/([^/]+)(?:\/|$)/.exec(c.req.path);
+    let clave = c.req.query('empresa') || c.req.header('x-empresa');
+    if (coincidencia && coincidencia[2] !== 'buscar-telefono') {
+      const id = Number(coincidencia[2]);
+      if (!Number.isInteger(id)) throw new ErrorNegocio('Identificador inválido', 400);
+      const fila = db.prepare(`
+        SELECT e.id,e.clave FROM ${coincidencia[1]} c
+        JOIN empresas e ON e.id=c.empresa_id WHERE c.id=?
+      `).get(id) as { id: number; clave: string } | undefined;
+      if (!fila) throw new ErrorNegocio('No encontramos ese registro.', 404);
+      acceso(db, c.get('usuario').id, fila.id);
+      if (clave && clave !== fila.clave) throw new ErrorNegocio('Este registro pertenece a otra empresa.', 404);
+      clave = fila.clave;
+    }
+    if (c.req.method === 'POST' && c.req.path === '/api/cotizaciones') {
+      const body = await c.req.json();
+      if (body.empresa && clave && body.empresa !== clave) throw new ErrorNegocio('La empresa no coincide.');
+      clave = body.empresa || clave;
+    }
+    const elegida = empresa(db, clave);
+    acceso(db, c.get('usuario').id, elegida.id);
+    c.set('empresaId', elegida.id);
+    await next();
+  });
+
+  app.get('/api/empresas', c => c.json(empresasDe(db, c.get('usuario').id)));
+  app.put('/api/empresas/:clave', async c => {
+    const datos = await c.req.json();
+    soloDueno(c);
+    acceso(db, c.get('usuario').id, empresa(db, c.req.param('clave')).id);
+    editarEmpresa(db, c.req.param('clave'), datos);
+    return c.json({ ok: true });
+  });
+  app.get('/api/empresas/:clave/hoja', c => {
+    soloDueno(c);
+    const elegida = empresa(db, c.req.param('clave'));
+    acceso(db, c.get('usuario').id, elegida.id);
+    const datos = {
+      folio: elegida.prefijo_folio + '-0000',
+      fecha: new Date().toISOString(),
+      cliente: clienteSchema.parse({ nombre: 'Cliente de ejemplo' }),
+      contenido: {
+        productos: [{ id: 'p', nombre: 'Producto de ejemplo', descripcion: '', tecnicas: [], cantidad: 10, precioUnitario: 10000 }],
+        cargos: [], descuentoPct: 0, anticipoPct: 50, entrega: '10 días hábiles', notasCliente: '',
+      },
+    };
+    return c.html(hojaHTML(datos, configEmpresa(db, elegida.id)));
+  });
+  app.put('/api/usuarios/:id/empresas', async c => {
+    const datos = z.object({ empresas: z.array(z.enum(['silkka', 'pre'])) }).strict().parse(await c.req.json());
+    soloDueno(c);
+    const id = idParam(c);
+    if (!db.prepare('SELECT id FROM usuarios WHERE id=?').get(id)) throw new ErrorNegocio('No encontramos a esa persona.', 404);
+    transaccion(db, () => {
+      db.prepare('DELETE FROM usuario_empresas WHERE usuario_id=?').run(id);
+      for (const clave of new Set(datos.empresas)) {
+        db.prepare('INSERT INTO usuario_empresas VALUES(?,?)').run(id, empresa(db, clave).id);
+      }
+    });
+    return c.json({ ok: true });
+  });
+  app.get('/api/buscar', c => {
+    const q = normalizar(c.req.query('q')?.trim());
+    const empresaId = c.get('empresaId');
+    if (!q) return c.json({ clientes: [], cotizaciones: [], cotizacionesClientes: [], totales: { clientes: 0, cotizaciones: 0, cotizacionesClientes: 0 } });
+    const clientes = cot.listarClientes(db, q, undefined, empresaId) as unknown as ClienteBusqueda[];
+    const porId = new Map(clientes.map(cliente => [cliente.id, cliente]));
+    const todas = cot.listarCotizaciones(db, { empresaId, sinLimite: true }) as unknown as CotizacionBusqueda[];
+    const cotizaciones = todas
+      .filter(cotizacion => normalizar(cotizacion.titulo).includes(q) || coincideFolio(cotizacion.folio, q))
+      .sort((a, b) => rangoFolio(a.folio, q) - rangoFolio(b.folio, q));
+    const cotizacionesClientes = todas.filter(cotizacion => porId.has(cotizacion.clienteId) || [
+      cotizacion.clienteNombre, cotizacion.clienteEmpresa, cotizacion.clienteTelefono, cotizacion.clienteRfc,
+    ].some(valor => normalizar(valor).includes(q))).map(cotizacion => {
+      const cliente = porId.get(cotizacion.clienteId);
+      // La ficha puede haber cambiado desde la copia congelada: muestra también la coincidencia actual.
+      const coincidencia = cliente ? [cliente.nombre, cliente.empresaEvento, cliente.telefono, cliente.rfc].filter(Boolean).join(' · ') : '';
+      return { ...cotizacion, coincidencia };
+    });
+    const limite = c.req.query('todas') === '1' ? undefined : 8;
+    return c.json({
+      clientes: clientes.slice(0, limite),
+      cotizaciones: cotizaciones.slice(0, limite),
+      cotizacionesClientes: cotizacionesClientes.slice(0, limite),
+      totales: { clientes: clientes.length, cotizaciones: cotizaciones.length, cotizacionesClientes: cotizacionesClientes.length },
+    });
+  });
   app.get('/api/yo', (c) => c.json(c.get('usuario')));
 
   app.get('/api/usuarios', (c) =>
-    c.json(db.prepare('SELECT id, nombre, email, rol, activo FROM usuarios ORDER BY rol, nombre').all()),
+    c.json(db.prepare('SELECT id, nombre, email, rol, activo FROM usuarios ORDER BY rol, nombre').all().map(u => ({...u,empresas:empresasDe(db,Number(u.id)).map(e => e.clave)}))),
   );
   app.post('/api/usuarios', async (c) => {
     soloDueno(c);
@@ -168,12 +278,13 @@ export function crearApp(db: DB) {
     return c.json({ ok: true });
   });
 
-  app.get('/api/resumen', (c) => c.json(cot.resumen(db)));
+  app.get('/api/resumen', (c) => c.json(cot.resumen(db,c.get('empresaId'))));
 
   app.get('/api/cotizaciones', (c) => {
     const estado = c.req.query('estado');
     return c.json(
       cot.listarCotizaciones(db, {
+        empresaId:c.get('empresaId'),
         q: c.req.query('q')?.trim() || undefined,
         envio: c.req.query('envio'),
         estado: estado && (ESTADOS as readonly string[]).includes(estado) ? estado : undefined,
@@ -182,7 +293,7 @@ export function crearApp(db: DB) {
   });
   app.post('/api/cotizaciones', async (c) => {
     const d = nuevaCotizacionSchema.parse(await c.req.json());
-    return c.json(cot.crearCotizacion(db, d, c.get('usuario')), 201);
+    return c.json(cot.crearCotizacion(db, {...d,empresa:(db.prepare('SELECT clave FROM empresas WHERE id=?').get(c.get('empresaId')) as {clave:string}).clave}, c.get('usuario')), 201);
   });
   app.get('/api/cotizaciones/:id', (c) => c.json(cot.obtenerCotizacion(db, idParam(c))));
   app.put('/api/cotizaciones/:id', async (c) => {
@@ -235,22 +346,29 @@ export function crearApp(db: DB) {
     });
   });
 
-  app.get('/api/clientes', (c) => c.json(cot.listarClientes(db, c.req.query('q')?.trim(), c.req.query('factura'))));
-  app.get('/api/clientes/buscar-telefono', c => c.json(cot.buscarTelefono(db,c.req.query('tel') ?? '')));
-  app.post('/api/clientes', async c => c.json({ id: cot.guardarFicha(db,clienteSchema.parse(await c.req.json())) },201));
+  app.get('/api/clientes', c => c.json(cot.listarClientes(db, c.req.query('q')?.trim(), c.req.query('factura'), c.get('empresaId'))));
+  app.get('/api/clientes/buscar-telefono', c => c.json(cot.buscarTelefono(db, c.req.query('tel') ?? '', c.get('empresaId'))));
+  app.post('/api/clientes', async c => {
+    const cliente = clienteSchema.parse(await c.req.json());
+    acceso(db, c.get('usuario').id, c.get('empresaId'));
+    return c.json({ id: cot.guardarFicha(db, cliente, undefined, true, c.get('empresaId')) }, 201);
+  });
   app.put('/api/clientes/:id', async c => {
-    cot.guardarFicha(db,clienteSchema.parse(await c.req.json()),idParam(c));
-    return c.json({ ok:true });
+    const cliente = clienteSchema.parse(await c.req.json());
+    acceso(db, c.get('usuario').id, c.get('empresaId'));
+    cot.guardarFicha(db, cliente, idParam(c));
+    return c.json({ ok: true });
   });
   app.post('/api/clientes/:id/guardar', c => {
-    cot.leerCliente(db,idParam(c));
+    cot.leerCliente(db, idParam(c));
     db.prepare('UPDATE clientes SET guardado=1 WHERE id=?').run(idParam(c));
-    return c.json({ ok:true });
+    return c.json({ ok: true });
   });
-  app.get('/api/clientes/:id', (c) => c.json(cot.obtenerCliente2(db, idParam(c))));
-  app.put('/api/clientes/:id/notas', async (c) => {
+  app.get('/api/clientes/:id', c => c.json(cot.obtenerCliente2(db, idParam(c))));
+  app.put('/api/clientes/:id/notas', async c => {
     const { notas } = z.object({ notas: z.string() }).parse(await c.req.json());
-    db.prepare('UPDATE clientes SET notas = ? WHERE id = ?').run(notas, idParam(c));
+    acceso(db, c.get('usuario').id, c.get('empresaId'));
+    db.prepare('UPDATE clientes SET notas=? WHERE id=?').run(notas, idParam(c));
     return c.json({ ok: true });
   });
 

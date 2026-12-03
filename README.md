@@ -1,12 +1,19 @@
-# CRM de cotizaciones · SILKKA Publicidad
+# NEXUZ · CRM de cotizaciones
 
-*Imagina | Crea | Proyecta*
+Espacios separados para **SILKKA** y **Uniformes PRE**, con una sola cuenta por persona.
 
 Sistema web para que tú y tu equipo **guarden, revisen, aprueben y den seguimiento** a todas las cotizaciones. Funciona en computadora y en celular.
 
 ## Cómo funciona (para el equipo)
 
-Al crear una cotización, elige **Cliente guardado**, **Cliente nuevo** o **Público en general**.
+Al crear una cotización, sigue tres pasos:
+
+1. **¿Para qué empresa?** Se preselecciona la activa y se confirma siempre; si solo tienes acceso a una, se omite este paso.
+2. **¿Para quién?** Público en general, Cliente guardado o Nuevo cliente. Público en general exige un título y permite nombre y WhatsApp opcionales. Nuevo cliente trae **Guardar cliente** marcado y muestra fiscales al marcar **Requiere factura**.
+3. **Productos y condiciones.** El editor conserva sus cálculos y controles.
+
+El título se puede editar y aparece en tarjetas, listas, detalle y búsqueda; no sale en el PDF.
+Los accesos desde un cliente, Repetir pedido y Crear cotización corregida conservan la empresa y omiten los pasos conocidos.
 Un cliente nuevo solo aparece en Clientes si marcas **Guardar cliente para futuras compras**.
 Si su WhatsApp coincide con uno guardado, aparece un aviso para elegirlo. Las altas manuales
 nunca fusionan clientes por teléfono. También puedes guardar al cliente después, desde su cotización.
@@ -27,13 +34,13 @@ nunca fusionan clientes por teléfono. También puedes guardar al cliente despu�
   Renombrar un perfil afecta solo cotizaciones nuevas; las anteriores y sus ediciones conservan su nombre original.
 - **Aprobar significa registrar un pago**, no dar visto bueno. Se capturan monto, tipo, método, fecha
   y una nota opcional. Se pueden agregar pagos del saldo; nunca se permite cobrar más del total.
-- Una edición solo cambia prendas, cargos, descuento, anticipo, entrega y notas.
+- Una edición cambia título, prendas, cargos, descuento, anticipo, entrega y notas.
   Crea una nueva versión lista para enviar si es manual; si es del agente requiere otro visto bueno. El folio y la copia de contacto y fiscales no cambian.
 - Si el cliente pagó la versión enviada mientras se preparaba otra, se restaura la enviada y se
   registra la aceptación en el historial. Los cambios anteriores quedan en las versiones guardadas.
 - **Error** no se reabre. La corregida tiene nuevo folio, permite corregir o cambiar al cliente y deja
   referencias en ambos historiales: **Reemplaza a… / Corregida en…**.
-- El folio **SLK-####** es automático, consecutivo y fijo; su contador nunca retrocede.
+- Los folios **SLK-####** y **PRE-####** son automáticos, fijos y tienen consecutivos independientes; nunca se reutilizan.
 - Cada movimiento y pago conserva quién lo registró. Las notas internas solo las ve el equipo.
 - Siempre queda al menos un dueño activo. Tras 8 contraseñas incorrectas, la cuenta se bloquea 15 minutos.
 
@@ -68,13 +75,41 @@ La hoja agrega razón social y RFC con el mismo estilo de Contacto/Teléfono.
 - **Equipo:** crea, edita, envía, registra pagos, marca No aprobada / Error y guarda clientes.
 - **Agente de IA:** usuario de WhatsApp, sin contraseña ni acceso web, llamado por defecto **Asistente SILKKA**.
 
-Dueño y equipo ven **todas** las cotizaciones y todos los clientes guardados, sin filtros por usuario.
+Cada persona ve las cotizaciones y clientes de las empresas que tiene asignadas. Por defecto, usuarios existentes y nuevos tienen acceso a ambas. El dueño cambia los accesos con casillas en **Equipo**. La restricción se valida en el servidor, también para pagos, hojas y PDF.
 El dueño crea usuarios con nombre, correo, contraseña temporal y rol dueño/equipo; cambia cualquier nombre visible,
 quita o da acceso y restablece contraseñas temporales cerrando las sesiones de esa persona.
 Cada persona puede cambiar su contraseña desde Equipo. Siempre debe quedar al menos un dueño activo.
 Desactivar al agente bloquea las altas por automatización; nunca se le puede asignar contraseña.
 
+### Empresas y navegación
+
+El selector con nombre y punto de color cambia el espacio tanto en computadora como en celular.
+Las rutas son `/silkka/…` y `/pre/…`; Inicio, Cotizaciones, Clientes y métricas pertenecen a la empresa activa.
+`/` abre la última empresa usada con acceso (o la primera disponible). Los enlaces anteriores, como
+`/cotizaciones/12`, redirigen a la empresa del registro después de validar el permiso.
+`/equipo` y `/empresas` son globales. El contexto y hook para la interfaz están en `web/src/empresa.tsx` (`useEmpresa()`).
+
+**Empresas**, disponible solo para el dueño, permite editar nombre, color, contacto, redes, datos bancarios,
+formas de pago, vigencia y logo, con vista previa después de guardar. Los logos aceptan PNG/JPG de hasta 1 MB;
+se guardan junto al archivo SQLite, en el disco de datos. Las versiones anteriores conservan su copia,
+incluido el logo incrustado. SILKKA mantiene su plantilla original; PRE usa esa plantilla con su marca o su nombre si no tiene logo.
+
+El buscador de Inicio y de la barra superior (`Ctrl+K` o `/`) agrupa Clientes, Cotizaciones y
+Cotizaciones de clientes que coinciden. Busca sin acentos ni mayúsculas y acepta folios como `12`, `0012` o `slk-12`.
+Muestra hasta ocho por grupo y **Ver todas**; se recorre con flechas, Enter y Esc.
+
 ### Migración automática
+
+Al abrir una base anterior a NEXUZ, `migrar` crea las empresas y asigna todos los clientes y cotizaciones
+existentes a **SILKKA**. Pagos, eventos y versiones conservan su relación con esas cotizaciones; usuarios,
+sesiones y hojas históricas se conservan. El siguiente folio SLK se calcula con el mayor valor entre el
+contador previo y los folios existentes, incluso si hay huecos o folios eliminados. PRE empieza en `PRE-0001`.
+La migración es idempotente: no restaura permisos retirados ni sobrescribe datos de empresa editados.
+Las referencias de automatización anteriores siguen funcionando y las nuevas son únicas dentro de cada empresa.
+
+Los valores `SILKKA_*`, `ACCENT_COLOR` y `VIGENCIA_DIAS` solo se usan para inicializar SILKKA.
+Después se editan desde Empresas; cambiar las variables ya no modifica sus datos. PRE inicia con color `#1f2a6b`
+y datos de contacto y pago vacíos. La migración comprueba las claves foráneas antes de confirmar el cambio multiempresa.
 
 Al abrir una base existente se agregan los campos y la tabla de pagos sin borrar datos. Los clientes
 con al menos una cotización quedan guardados. La migración corre una sola vez para convertir:
@@ -165,6 +200,7 @@ curl -X POST https://TU-DOMINIO/api/v1/cotizaciones \
   -H "Authorization: Bearer $AUTOMATION_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
+    "empresa": "silkka",
     "referenciaExterna": "wa-conversacion-123",
     "cliente": { "nombre": "Jorge Canul", "empresaEvento": "Liga Cancún", "telefono": "9982145521", "correo": "" },
     "contenido": {
@@ -186,19 +222,33 @@ curl -X POST https://TU-DOMINIO/api/v1/cotizaciones \
 
 - Los montos van en **centavos** (`38500` = $385.00), sin IVA. Los porcentajes llevan máximo 2 decimales.
 - `tallas` es opcional (`{"CH": 4, "M": 8}`); si se manda, debe sumar exactamente `cantidad`.
-- `referenciaExterna` evita duplicados: si el agente manda la misma dos veces, regresa la cotización que ya existe.
+- `empresa` acepta `silkka` o `pre`; si se omite, usa `silkka`. El agente también necesita acceso a esa empresa.
+- `referenciaExterna` evita duplicados dentro de la empresa: si el agente manda la misma dos veces, regresa la cotización que ya existe.
 - Responde `{ "id", "folio", "estado": "espera", "envio": "revision", "duplicada" }` (si es duplicada, devuelve su estado actual).
 
 ### API del flujo
 
 Todas las rutas `/api/…` requieren sesión salvo la automatización y las rutas de acceso.
+En listas, métricas, búsqueda y altas de clientes, indica `?empresa=silkka|pre` o la cabecera `X-Empresa`.
+Las altas de cotización también aceptan `empresa` en el cuerpo. Se conserva SILKKA como valor por defecto
+para integraciones anteriores. Los detalles pueden resolver la empresa por su ID; si se especifica otra,
+responden 404, y sin permiso responden 403.
+
+- `GET /api/empresas`: empresas accesibles para la persona.
+- `PUT /api/empresas/:clave`: solo dueño; nombre, color, tel, mail, web, dir, fb, ig, tt, titular, banco,
+  cuenta, clabe, tarjeta, metodos, vigencia_dias y logo opcional (data URL PNG/JPG; vacío quita el logo).
+  Clave, prefijo y consecutivo no son editables.
+- `GET /api/empresas/:clave/hoja`: vista previa de los datos guardados, solo dueño.
+- `PUT /api/usuarios/:id/empresas`: solo dueño, `{ "empresas": ["silkka", "pre"] }`.
+- `GET /api/buscar?empresa=pre&q=texto`: `clientes`, `cotizaciones`, `cotizacionesClientes` y `totales`;
+  hasta ocho por grupo. `&todas=1` devuelve todas las coincidencias.
 
 - `GET /api/clientes?q=…&factura=si|no`: solo guardados; omite factura para todos.
 - `GET /api/clientes/buscar-telefono?tel=…`: cliente guardado con los mismos últimos 10 dígitos, o `null`.
 - `POST /api/clientes`, `GET/PUT /api/clientes/:id`, `POST /api/clientes/:id/guardar`.
 - `POST /api/cotizaciones`: `clienteId` para elegir guardado; `cliente` y `guardarCliente` para nuevo;
-  `publicoGeneral: true` para mostrador. `reemplazaA` vincula una corrección de una cotización en Error.
-- `PUT /api/cotizaciones/:id`: únicamente `contenido` y `version`. `asignadoA` ya no se acepta.
+  `publicoGeneral: true` y `titulo` obligatorio para mostrador. `reemplazaA` vincula una corrección de una cotización en Error.
+- `PUT /api/cotizaciones/:id`: `contenido`, `version` y `titulo` opcional. `asignadoA` ya no se acepta.
   `cliente`, `clienteId` y `folio` se rechazan con 400.
 - `POST /api/cotizaciones/:id/accion`: `accion`, `version`, `motivo` opcional (obligatorio en Error).
   Acciones: `visto_bueno`, `enviar`, `aprobar`, `no_aprobada`, `reabrir`, `error`.
@@ -210,7 +260,7 @@ Todas las rutas `/api/…` requieren sesión salvo la automatización y las ruta
 - `POST /api/cotizaciones/:id/pagos`: el mismo objeto de pago, solo para Aprobadas.
 - `GET /api/cotizaciones?estado=espera&envio=revision`: filtros combinables con `q`.
 
-La automatización reutiliza un cliente **guardado** por teléfono sin modificar su ficha. Si no encuentra
+La automatización reutiliza un cliente **guardado** por teléfono dentro de la misma empresa sin modificar su ficha. Si no encuentra
 coincidencia crea uno ocasional, salvo `guardarCliente: true`. Acepta `fiscal` opcional con
 `rfc`, `razonSocial`, `regimenFiscal`, `cpFiscal`, `usoCfdi`, `correoFacturacion`; incluirlo activa
 `requiereFactura` por defecto. También se pueden enviar estos datos dentro de `cliente` con `requiereFactura: true`.
@@ -223,10 +273,13 @@ npx vitest run
 npx vite build
 ```
 
+La prueba con `tests/fixtures/crm-anterior.sql` crea una base poblada con el esquema previo (datos de prueba, sin información personal de producción), migra dos veces y verifica conservación de datos y consecutivo.
+
 Las pruebas del CRM sustituyen el renderizador Chromium para verificar permisos y el HTML que recibe.
 La generación visual real del PDF requiere Chromium instalado y un entorno que permita ejecutarlo.
 
 El demo incluye al agente de IA, cotizaciones manuales listas sin visto bueno y cotizaciones de WhatsApp con y sin visto bueno.
+Uniformes PRE tiene cinco cotizaciones escolares y empresariales con clientes guardados propios.
 También incluye clientes guardados con y sin factura, dos pedidos de un cliente frecuente, venta de
 público en general, Error con su corregida, todos los estados/sub-pasos y un envío pendiente de seguimiento.
 El RFC empresarial del demo es ficticio y solo ejemplifica el formato.
@@ -256,7 +309,7 @@ El proyecto ya trae `Dockerfile` y `railway.json`. Railway arma la imagen sola (
 3. En el servicio, *Settings* → *Volumes* (o clic derecho → *Attach volume*): monta un volumen en **`/data`**.
    Ahí vive la base de datos; sin volumen se borra todo en cada actualización.
 4. *Variables*: copia las de `.env.example` y llena al menos `CLAVE_INSTALACION`, `AUTOMATION_TOKEN`
-   y los datos del negocio (`SILKKA_*`). `DB_PATH=/data/silkka.db` y `TRUST_PROXY=1` ya vienen en el Dockerfile.
+   y, opcionalmente, los datos iniciales de SILKKA (`SILKKA_*`); después se administran en Empresas. `DB_PATH=/data/silkka.db` y `TRUST_PROXY=1` ya vienen en el Dockerfile.
 5. *Settings* → *Networking* → *Generate Domain* para tener la dirección (luego puedes poner un dominio propio, p. ej. crm.silkka.com.mx).
 6. Abre la dirección, crea la cuenta del dueño con la `CLAVE_INSTALACION` y desde *Equipo* da de alta a tu equipo.
 

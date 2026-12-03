@@ -91,6 +91,7 @@ export const clienteSchema = fiscalSchema.extend({
 }).superRefine(validarFiscal);
 export type ClienteEntrada = z.infer<typeof clienteSchema>;
 export const nuevaCotizacionSchema = z.object({
+  empresa: z.enum(['silkka','pre']).optional(),
   cliente: clienteSchema.optional(),
   clienteId: z.number().int().positive().optional(),
   guardarCliente: z.boolean().default(false),
@@ -100,6 +101,7 @@ export const nuevaCotizacionSchema = z.object({
   contenido: contenidoSchema,
 }).strict();
 export const editarCotizacionSchema = z.object({
+  titulo: z.string().trim().optional(),
   contenido: contenidoSchema,
   version: z.number().int().positive(),
 }).strict();

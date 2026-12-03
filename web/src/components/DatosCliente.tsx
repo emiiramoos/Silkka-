@@ -1,5 +1,5 @@
 import { Lock } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import { Link } from '../empresa.tsx';
 import { clienteSchema, type ClienteEntrada } from '../../../src/shared/tipos.ts';
 import { REGIMENES, USOS_CFDI } from '../../../src/shared/sat.ts';
 import { Campo, claseInput, claseEnlace } from './ui.tsx';

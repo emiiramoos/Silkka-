@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { useParams } from 'react-router-dom';
+import { Link, useEmpresa } from '../empresa.tsx';
 import { ArrowLeft, Download, MessageCircle, Lock } from 'lucide-react';
 import { api } from '../api.ts';
 import { useYo } from '../main.tsx';
@@ -12,6 +13,7 @@ export interface Cot {
   id: number;
   folio: string;
   titulo: string;
+  publicoGeneral: boolean;
   estado: Estado;
   envio: Envio;
   motivo: string;
@@ -37,6 +39,7 @@ export interface Cot {
 export function DetalleCotizacion() {
   const { id } = useParams();
   const yo = useYo();
+  const { empresa } = useEmpresa();
   const avisar = useAviso();
   const { datos:c,error,recargar,reintentar } = useCarga<Cot>(`/cotizaciones/${id}`);
   const [ocupado,setOcupado] = useState(false);
@@ -62,7 +65,7 @@ export function DetalleCotizacion() {
   const visto = c.versionAprobada === c.version;
   const saldo = c.totales.total-c.pagado;
   const tel = c.cliente.telefono.replace(/\D/g,'');
-  const pdf = (v:number) => `/api/cotizaciones/${id}/pdf?v=${v}&descargar=1`;
+  const pdf = (v:number) => `/api/cotizaciones/${id}/pdf?empresa=${empresa.clave}&v=${v}&descargar=1`;
   const revision = c.estado === 'espera' && c.envio === 'revision';
   const paso = c.estado === 'error'
     ? { titulo: 'Corrige la cotización', texto: 'Crea una nueva con los datos correctos.', tono: 'border-red-200 bg-red-50' }
@@ -78,7 +81,8 @@ export function DetalleCotizacion() {
   return <div className="flex min-w-0 flex-col gap-5 [overflow-wrap:anywhere]">
     <Link className="flex w-fit items-center gap-1 text-sm text-neutral-600 hover:text-neutral-900" to="/cotizaciones"><ArrowLeft className="size-4" /> Cotizaciones</Link>
     <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-start">
-      <div className="min-w-0"><h1 className="font-display text-[28px] font-bold leading-tight md:text-[32px]">{c.cliente.empresaEvento || c.cliente.nombre}</h1>
+      <div className="min-w-0"><h1 className="font-display text-[28px] font-bold leading-tight md:text-[32px]">{c.titulo || c.cliente.empresaEvento || c.cliente.nombre}</h1>
+        {c.titulo && <p>{c.cliente.empresaEvento || c.cliente.nombre}</p>}
         <div className="mt-1.5 flex flex-wrap items-center gap-2 text-sm text-neutral-500"><EstadoEtiqueta estado={c.estado} /><span>{c.folio} · versión {c.version}</span><span>Atiende: {c.atiende}</span>{c.creadoNombre !== c.atiende && <span>Creó: {c.creadoNombre}</span>}{c.origen === 'whatsapp' && <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-800"><MessageCircle className="size-3" /> Llegó por WhatsApp</span>}</div>
       </div>
       <div className="shrink-0 sm:text-right"><p className="text-xs text-neutral-500">Total con IVA</p><p className="font-display text-[28px] font-bold leading-tight tabular-nums">{pesos(c.totales.total)}</p></div>
@@ -105,13 +109,13 @@ export function DetalleCotizacion() {
         {c.estado === 'aprobada' && <><AvancePago pagado={c.pagado} total={c.totales.total} /><div className="flex flex-wrap gap-2">{saldo > 0 && <Boton variante="exito" onClick={() => abrir('pago')}>Registrar otro pago</Boton>}{visto && <a href={pdf(c.version)}><Boton icono={<Download className="size-4" />}>Descargar PDF</Boton></a>}</div></>}
       </div>
       {(c.estado === 'espera' || c.estado === 'no_aprobada') && <div className="mt-4 flex flex-wrap gap-2 border-t border-neutral-300/60 pt-3">
-        {c.estado === 'espera' && <>{c.envio !== 'enviada' && (visto || c.versionEnviada) && <Boton onClick={() => abrir('aprobar')}>El cliente pagó</Boton>}<Link to={`/cotizaciones/${id}/editar`}><Boton variante="fantasma">Editar prendas</Boton></Link>{c.envio !== 'enviada' && <Boton variante="fantasma" onClick={() => abrir('no_aprobada')}>No compró</Boton>}</>}
+        {c.estado === 'espera' && <>{c.envio !== 'enviada' && (visto || c.versionEnviada) && <Boton onClick={() => abrir('aprobar')}>El cliente pagó</Boton>}<Link to={`/cotizaciones/${id}/editar`}><Boton variante="fantasma">Editar cotización</Boton></Link>{c.envio !== 'enviada' && <Boton variante="fantasma" onClick={() => abrir('no_aprobada')}>No compró</Boton>}</>}
         <Boton variante="fantasma" className="text-red-700 hover:bg-red-50" onClick={() => abrir('error')}>Marcar error</Boton>
       </div>}
     </section>
     {!revision && <div className="lg:hidden"><ResumenProductos c={c} /></div>}
     <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_360px]">
-      <div className="min-w-0 space-y-4"><div className="hidden lg:block"><ResumenProductos c={c} /></div><Tarjeta titulo={visto ? 'Hoja para el cliente' : 'Vista previa interna'}><VistaHoja src={`/api/cotizaciones/${id}/hoja?v=${c.version}`} /></Tarjeta></div>
+      <div className="min-w-0 space-y-4"><div className="hidden lg:block"><ResumenProductos c={c} /></div><Tarjeta titulo={visto ? 'Hoja para el cliente' : 'Vista previa interna'}><VistaHoja src={`/api/cotizaciones/${id}/hoja?empresa=${empresa.clave}&v=${c.version}`} /></Tarjeta></div>
       <div className="min-w-0 space-y-5">
         <Tarjeta titulo="Cliente"><ClienteLectura cliente={c.cliente} bloqueado /><div className="mt-3">{c.cliente.guardado ? <Link className={claseEnlace} to={`/clientes/${c.cliente.id}`}>Ver historial del cliente</Link> : <Boton cargando={ocupado} onClick={() => ejecutar(`/clientes/${c.cliente.id}/guardar`,{})}>Guardar cliente</Boton>}</div></Tarjeta>
         {c.estado === 'aprobada' && <Tarjeta titulo="Pagos">

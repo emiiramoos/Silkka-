@@ -1,6 +1,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync } from 'node:fs';
 import { config } from './hoja.ts';
+import { normalizar, coincideFolio } from '../shared/busqueda.ts';
 import { dirname } from 'node:path';
 
 export type DB = DatabaseSync;
@@ -14,6 +15,8 @@ export function abrirDB(ruta = process.env.DB_PATH || 'data/silkka.db'): DB {
 }
 
 export function migrar(db: DB) {
+  db.function('normalizar', {deterministic:true}, normalizar);
+  db.function('coincide_folio', {deterministic:true}, (folio, q) => Number(coincideFolio(String(folio), String(q))));
   db.exec(`
   CREATE TABLE IF NOT EXISTS usuarios (
     id INTEGER PRIMARY KEY,
@@ -150,7 +153,7 @@ export function migrar(db: DB) {
       fecha TEXT NOT NULL, nota TEXT NOT NULL DEFAULT '', usuario_id INTEGER REFERENCES usuarios(id),
       creado TEXT NOT NULL DEFAULT (datetime('now')));
       CREATE INDEX IF NOT EXISTS pagos_cot ON pagos(cotizacion_id);
-      UPDATE folios SET ultimo = MAX(ultimo, COALESCE((SELECT MAX(CAST(substr(folio,5) AS INTEGER)) FROM cotizaciones),0));`);
+      UPDATE folios SET ultimo = MAX(ultimo, COALESCE((SELECT MAX(CAST(substr(folio,5) AS INTEGER)) FROM cotizaciones WHERE folio LIKE 'SLK-%'),0));`);
     for (const tabla of ['cotizaciones', 'versiones']) db.exec(`UPDATE ${tabla} SET cliente_datos = json_patch(
       '{"requiereFactura":false,"rfc":"","razonSocial":"","regimenFiscal":"","cpFiscal":"","usoCfdi":"","correoFacturacion":""}', cliente_datos)
       WHERE cliente_datos IS NOT NULL AND json_extract(cliente_datos, '$.requiereFactura') IS NULL`);
@@ -171,6 +174,55 @@ export function migrar(db: DB) {
     });
   }
 
+  // SQLite no permite agregar una referencia con DEFAULT no nulo a tablas con datos
+  // mientras foreign_keys está activo. Se suspende fuera de la transacción y se
+  // comprueban todas las referencias antes de confirmar la migración.
+  db.exec('PRAGMA foreign_keys = OFF');
+  try {
+    transaccion(db, () => {
+      db.exec(`CREATE TABLE IF NOT EXISTS empresas (
+        id INTEGER PRIMARY KEY, clave TEXT NOT NULL UNIQUE, nombre TEXT NOT NULL,
+        prefijo_folio TEXT NOT NULL UNIQUE, siguiente_folio INTEGER NOT NULL DEFAULT 1,
+        activa INTEGER NOT NULL DEFAULT 1, color TEXT NOT NULL,
+        tel TEXT NOT NULL DEFAULT '', mail TEXT NOT NULL DEFAULT '', web TEXT NOT NULL DEFAULT '',
+        dir TEXT NOT NULL DEFAULT '', fb TEXT NOT NULL DEFAULT '', ig TEXT NOT NULL DEFAULT '', tt TEXT NOT NULL DEFAULT '',
+        titular TEXT NOT NULL DEFAULT '', banco TEXT NOT NULL DEFAULT '', cuenta TEXT NOT NULL DEFAULT '',
+        clabe TEXT NOT NULL DEFAULT '', tarjeta TEXT NOT NULL DEFAULT '', metodos TEXT NOT NULL DEFAULT '',
+        vigencia_dias INTEGER NOT NULL DEFAULT 15, logo TEXT NOT NULL DEFAULT '');`);
+      const cfg = config();
+      db.prepare(`INSERT OR IGNORE INTO empresas(id,clave,nombre,prefijo_folio,color,tel,mail,web,dir,fb,ig,tt,titular,banco,cuenta,clabe,tarjeta,metodos,vigencia_dias,logo)
+        VALUES(1,'silkka','SILKKA','SLK',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'silkka')`)
+        .run(cfg.acc, cfg.tel, cfg.mail, cfg.web, cfg.dir, cfg.fb, cfg.ig, cfg.tt, cfg.tit, cfg.ban, cfg.cta, cfg.clabe, cfg.tar, cfg.met, cfg.vig);
+      db.exec(`INSERT OR IGNORE INTO empresas(clave,nombre,prefijo_folio,color) VALUES('pre','Uniformes PRE','PRE','#1f2a6b');`);
+      for (const tabla of ['clientes','cotizaciones']) {
+        const columnas = db.prepare(`PRAGMA table_info(${tabla})`).all() as { name: string }[];
+        if (!columnas.some(c => c.name === 'empresa_id'))
+          db.exec(`ALTER TABLE ${tabla} ADD COLUMN empresa_id INTEGER NOT NULL DEFAULT 1 REFERENCES empresas(id)`);
+      }
+      if (!cols.includes('referencia_agente')) {
+        db.exec(`ALTER TABLE cotizaciones ADD COLUMN referencia_agente TEXT;
+          UPDATE cotizaciones SET referencia_agente=referencia_externa;
+          CREATE UNIQUE INDEX cot_referencia_empresa ON cotizaciones(empresa_id,referencia_agente);`);
+      }
+      if (!cols.includes('publico_general')) db.exec('ALTER TABLE cotizaciones ADD COLUMN publico_general INTEGER NOT NULL DEFAULT 0');
+      const existe = db.prepare("SELECT name FROM sqlite_master WHERE name='usuario_empresas'").get();
+      db.exec(`CREATE TABLE IF NOT EXISTS usuario_empresas (
+        usuario_id INTEGER NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
+        empresa_id INTEGER NOT NULL REFERENCES empresas(id), PRIMARY KEY(usuario_id,empresa_id));`);
+      if (!existe) db.exec('INSERT INTO usuario_empresas SELECT u.id,e.id FROM usuarios u CROSS JOIN empresas e');
+      db.exec(`CREATE TRIGGER IF NOT EXISTS usuario_accesos AFTER INSERT ON usuarios BEGIN
+        INSERT INTO usuario_empresas SELECT NEW.id,id FROM empresas; END;
+        UPDATE empresas SET siguiente_folio=MAX(siguiente_folio,
+          (SELECT ultimo+1 FROM folios WHERE id=1),
+          COALESCE((SELECT MAX(CAST(substr(folio,5) AS INTEGER))+1 FROM cotizaciones WHERE empresa_id=1 AND folio LIKE 'SLK-%'),1)) WHERE clave='silkka';
+        CREATE INDEX IF NOT EXISTS cot_empresa ON cotizaciones(empresa_id);
+        CREATE INDEX IF NOT EXISTS cliente_empresa ON clientes(empresa_id);`);
+      if (db.prepare('PRAGMA foreign_key_check').all().length) throw new Error('Referencias inválidas al migrar empresas');
+    });
+  } finally {
+    db.exec('PRAGMA foreign_keys = ON');
+  }
+
   db.exec(`UPDATE versiones SET atiende=COALESCE(json_extract(hoja,'$.atiende'),
     (SELECT atiende FROM cotizaciones WHERE id=versiones.cotizacion_id)) WHERE atiende IS NULL;`);
 }
@@ -188,7 +240,8 @@ export function transaccion<T>(db: DB, fn: () => T): T {
   }
 }
 
-export function siguienteFolio(db: DB): string {
-  const r = db.prepare('UPDATE folios SET ultimo = ultimo + 1 WHERE id = 1 RETURNING ultimo').get() as { ultimo: number };
-  return 'SLK-' + String(r.ultimo).padStart(4, '0');
+export function siguienteFolio(db: DB, empresaId = 1): string {
+  const r = db.prepare('UPDATE empresas SET siguiente_folio=siguiente_folio+1 WHERE id=? RETURNING prefijo_folio,siguiente_folio-1 AS numero').get(empresaId) as { prefijo_folio: string; numero: number };
+  if (empresaId === 1) db.prepare('UPDATE folios SET ultimo=MAX(ultimo,?) WHERE id=1').run(r.numero);
+  return r.prefijo_folio + '-' + String(r.numero).padStart(4, '0');
 }

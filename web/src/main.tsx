@@ -1,6 +1,6 @@
 import { StrictMode, createContext, useContext, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import '@fontsource/inter/400.css';
 import '@fontsource/inter/500.css';
 import '@fontsource/inter/600.css';
@@ -18,6 +18,8 @@ import { Cotizaciones } from './pages/Cotizaciones.tsx';
 import { DetalleCotizacion } from './pages/DetalleCotizacion.tsx';
 import { EditorCotizacion } from './pages/EditorCotizacion.tsx';
 import { Clientes, DetalleCliente } from './pages/Clientes.tsx';
+import { ProveedorEmpresa, RutaAnterior, useEmpresa } from './empresa.tsx';
+import { Empresas } from './pages/Empresas.tsx';
 import { Equipo } from './pages/Equipo.tsx';
 
 export interface Yo {
@@ -63,20 +65,34 @@ function App() {
 
   return (
     <CtxYo.Provider value={yo}>
-      <Marco>
-        <Routes>
-          <Route path="/" element={<Inicio />} />
-          <Route path="/cotizaciones" element={<Cotizaciones />} />
-          <Route path="/cotizaciones/nueva" element={<EditorCotizacion />} />
-          <Route path="/cotizaciones/:id" element={<DetalleCotizacion />} />
-          <Route path="/cotizaciones/:id/editar" element={<EditorCotizacion />} />
-          <Route path="/clientes" element={<Clientes />} />
-          <Route path="/clientes/:id" element={<DetalleCliente />} />
-          <Route path="/equipo" element={<Equipo />} />
-          <Route path="*" element={<Navigate to="/" />} />
-        </Routes>
-      </Marco>
+      <ProveedorEmpresa>
+        <Rutas />
+      </ProveedorEmpresa>
     </CtxYo.Provider>
+  );
+}
+
+function Rutas() {
+  const { empresa } = useEmpresa();
+  const ubicacion = useLocation();
+  return (
+    <Marco>
+      <Routes key={empresa.clave}>
+        <Route path="/" element={<RutaAnterior />} />
+        <Route path="/:empresa/" element={<Inicio />} />
+        <Route path="/:empresa/cotizaciones" element={<Cotizaciones />} />
+        <Route path="/:empresa/cotizaciones/nueva" element={<EditorCotizacion key={ubicacion.pathname + ubicacion.search} />} />
+        <Route path="/:empresa/cotizaciones/:id" element={<DetalleCotizacion />} />
+        <Route path="/:empresa/cotizaciones/:id/editar" element={<EditorCotizacion key={ubicacion.pathname + ubicacion.search} />} />
+        <Route path="/:empresa/clientes" element={<Clientes />} />
+        <Route path="/:empresa/clientes/:id" element={<DetalleCliente />} />
+        <Route path="/cotizaciones/*" element={<RutaAnterior />} />
+        <Route path="/clientes/*" element={<RutaAnterior />} />
+        <Route path="/empresas" element={<Empresas />} />
+        <Route path="/equipo" element={<Equipo />} />
+        <Route path="*" element={<Navigate to="/" />} />
+      </Routes>
+    </Marco>
   );
 }
 

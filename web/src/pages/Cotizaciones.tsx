@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { useSearchParams } from 'react-router-dom';
+import { Link } from '../empresa.tsx';
 import { Search, LayoutGrid, List, MessageCircle, FileText, Plus, SearchX, X } from 'lucide-react';
 import { api } from '../api.ts';
 import { pesos } from '../../../src/shared/calculo.ts';
@@ -259,7 +260,7 @@ function Lista({ filas }: { filas: FilaCot[] }) {
                   {c.origen === 'whatsapp' && <MessageCircle className="ml-1.5 inline size-3.5 text-emerald-700" aria-label="Llegó por WhatsApp" />}
                 </td>
                 <td className="px-4 py-3">
-                  <div className="font-medium">{nombreCliente(c)}</div><p className="text-xs text-neutral-500">Creó: {c.creadoNombre}</p>
+                  <div className="font-medium">{c.titulo || nombreCliente(c)}</div><p className="text-xs text-neutral-500">Creó: {c.creadoNombre}</p>
                   <div className="text-xs text-neutral-500">{[c.clienteEmpresa ? c.clienteNombre : '', c.titulo !== nombreCliente(c) ? c.titulo : ''].filter(Boolean).join(' · ')}</div>
                 </td>
                 <td className="px-4 py-3">
@@ -278,7 +279,7 @@ function Lista({ filas }: { filas: FilaCot[] }) {
           <li key={c.id}>
             <Link to={`/cotizaciones/${c.id}`} className="flex items-center gap-3 rounded-xl border border-neutral-200 bg-white p-3 active:bg-neutral-50">
               <div className="min-w-0 flex-1">
-                <div className="truncate font-semibold">{nombreCliente(c)}</div><p className="text-xs text-neutral-500">Creó: {c.creadoNombre}</p>
+                <div className="truncate font-semibold">{c.titulo || nombreCliente(c)}</div><p className="text-xs text-neutral-500">Creó: {c.creadoNombre}</p>
                 <div className="truncate text-xs text-neutral-500">
                   {c.folio} · {c.piezas} piezas · {haceCuanto(c.actualizado)}
                 </div>

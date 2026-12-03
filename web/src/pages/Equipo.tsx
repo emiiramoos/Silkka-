@@ -1,13 +1,15 @@
+import { useEmpresa } from '../empresa.tsx';
 import { useEffect, useState } from 'react';
 import { UserPlus, ShieldCheck, User, Bot } from 'lucide-react';
 import { api } from '../api.ts';
 import { useYo } from '../main.tsx';
 import { Boton, Campo, Cargando, ErrorCarga, Tarjeta, TituloPagina, claseInput, cx, useAviso } from '../components/ui.tsx';
 
-interface Miembro { id: number; nombre: string; email: string; rol: 'dueno' | 'equipo' | 'agente'; activo: number }
+interface Miembro { empresas: string[]; id: number; nombre: string; email: string; rol: 'dueno' | 'equipo' | 'agente'; activo: number }
 
 export function Equipo() {
   const yo = useYo();
+  const { empresas } = useEmpresa();
   const avisar = useAviso();
   const [miembros, setMiembros] = useState<Miembro[] | null>(null);
   const [error, setError] = useState('');
@@ -72,6 +74,16 @@ export function Equipo() {
                   </div>
                   {m.rol !== 'agente' && <div className="text-sm text-neutral-500 [overflow-wrap:anywhere]">{m.email}</div>}
                   <span className="mt-1 inline-flex rounded-full bg-acento-claro px-2 py-0.5 text-xs font-medium text-acento-texto">{m.rol === 'dueno' ? 'Dueño' : m.rol === 'agente' ? 'Agente de IA' : 'Equipo'}</span>
+                  {esDueno && <fieldset className="mt-2 flex flex-wrap gap-3"><legend className="text-xs text-neutral-500">Empresas con acceso</legend>{empresas.map(e => <label key={e.clave} className="flex items-center gap-1 text-sm">
+                    <input type="checkbox" checked={m.empresas.includes(e.clave)} onChange={async ev => {
+                      const nuevas = ev.target.checked ? [...m.empresas, e.clave] : m.empresas.filter(k => k !== e.clave);
+                      try {
+                        await api(`/usuarios/${m.id}/empresas`, { metodo: 'PUT', body: { empresas: nuevas } });
+                        cargar(); avisar('Accesos guardados.');
+                        if (m.id === yo.id) location.reload();
+                      } catch (err) { avisar((err as Error).message, 'error'); }
+                    }} />{e.nombre}
+                  </label>)}</fieldset>}
                   {!m.activo && <span className="ml-2 text-xs text-neutral-500">Sin acceso</span>}
 
                 </div>

@@ -108,4 +108,24 @@ const error = crearCotizacion(db,{cliente:ejemplos[0].cliente,titulo:'Captura in
 aplicarAccion(db,error.id,'error',1,caro,{motivo:'El nombre del contacto se capturó mal.'});
 crearCotizacion(db,{cliente:{...ejemplos[0].cliente,nombre:'José Canul'},titulo:'Cotización corregida',contenido:ejemplos[0].contenido,reemplazaA:error.id},caro);
 db.prepare("UPDATE eventos SET creado=datetime('now','-5 days') WHERE tipo='enviar' AND cotizacion_id=3").run();
+
+// Clientes propios de Uniformes PRE y cinco pedidos escolares y empresariales.
+const uniformes = [
+  { nombre: 'Laura Méndez', empresaEvento: 'Colegio del Caribe', producto: 'Uniforme escolar diario', cantidad: 80, precio: 42000 },
+  { nombre: 'José Pérez', empresaEvento: 'Primaria Benito Juárez', producto: 'Conjunto deportivo escolar', cantidad: 120, precio: 35000 },
+  { nombre: 'Mónica Ávila', empresaEvento: 'Clínica del Sol', producto: 'Uniforme clínico', cantidad: 25, precio: 59000 },
+  { nombre: 'Raúl Gómez', empresaEvento: 'Restaurante La Palma', producto: 'Filipina y mandil', cantidad: 18, precio: 48000 },
+  { nombre: 'Elena Díaz', empresaEvento: 'Servicios Riviera', producto: 'Camisa empresarial bordada', cantidad: 40, precio: 39000 },
+];
+for (const [i, ejemplo] of uniformes.entries()) {
+  const cotizacion = crearCotizacion(db, {
+    empresa: 'pre', guardarCliente: true, titulo: ejemplo.producto,
+    cliente: { nombre: ejemplo.nombre, empresaEvento: ejemplo.empresaEvento, telefono: `998200000${i}`, correo: '' },
+    contenido: c({ productos: [{ id: 'p1', nombre: ejemplo.producto, descripcion: 'Tallas y colores por confirmar.', tecnicas: ['Bordado'], cantidad: ejemplo.cantidad, precioUnitario: ejemplo.precio }] }),
+  }, caro);
+  if (i === 1) aplicarAccion(db, cotizacion.id, 'enviar', 1, caro);
+  if (i === 2) aplicarAccion(db, cotizacion.id, 'aprobar', 1, caro, {
+    pago: { monto: 200000, tipo: 'anticipo', metodo: 'transferencia', fecha: new Date().toISOString().slice(0, 10), nota: 'Anticipo de uniformes' },
+  });
+}
 console.log(`Datos de ejemplo listos en ${ruta}.\nEntra con dueno@silkka.mx / silkka2026 (dueño) o equipo@silkka.mx / silkka2026 (equipo).`);

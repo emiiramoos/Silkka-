@@ -10,7 +10,7 @@ import '@fontsource/saira/700.css';
 import '@fontsource/saira/700-italic.css';
 import './index.css';
 import { api } from './api.ts';
-import { Cargando, ProveedorAvisos } from './components/ui.tsx';
+import { Cargando, ErrorCarga, ProveedorAvisos } from './components/ui.tsx';
 import { Marco } from './components/Marco.tsx';
 import { Entrar } from './pages/Entrar.tsx';
 import { Inicio } from './pages/Inicio.tsx';
@@ -32,12 +32,18 @@ export const useYo = () => useContext(CtxYo)!;
 function App() {
   const [yo, setYo] = useState<Yo | null | undefined>(undefined);
   const [necesitaConfigurar, setNecesitaConfigurar] = useState(false);
+  const [error, setError] = useState('');
 
   const cargar = async () => {
-    const e = await api<{ necesitaConfigurar: boolean }>('/estado');
-    setNecesitaConfigurar(e.necesitaConfigurar);
-    if (e.necesitaConfigurar) return setYo(null);
-    setYo(await api<Yo>('/yo').catch(() => null));
+    setError('');
+    try {
+      const e = await api<{ necesitaConfigurar: boolean }>('/estado');
+      setNecesitaConfigurar(e.necesitaConfigurar);
+      if (e.necesitaConfigurar) return setYo(null);
+      setYo(await api<Yo>('/yo').catch(() => null));
+    } catch {
+      setError('No pudimos conectar con el sistema. Revisa tu internet.');
+    }
   };
   useEffect(() => {
     cargar();
@@ -46,6 +52,12 @@ function App() {
     return () => window.removeEventListener('sesion-terminada', fin);
   }, []);
 
+  if (error)
+    return (
+      <div className="grid min-h-dvh place-items-center p-4">
+        <ErrorCarga texto={error} reintentar={cargar} />
+      </div>
+    );
   if (yo === undefined) return <Cargando />;
   if (!yo) return <Entrar configurar={necesitaConfigurar} alEntrar={cargar} />;
 

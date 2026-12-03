@@ -3,15 +3,30 @@ import { chromium, type Browser } from 'playwright';
 
 let navegador: Promise<Browser> | null = null;
 
+/** Abre Chromium una sola vez. Si no arranca o se cae, se olvida para que la siguiente solicitud abra uno nuevo. */
 function abrir() {
+  if (navegador) return navegador;
   const ruta = process.env.CHROMIUM_PATH;
-  navegador ??= chromium.launch(ruta && existsSync(ruta) ? { executablePath: ruta } : {});
-  return navegador;
+  const p = chromium.launch(ruta && existsSync(ruta) ? { executablePath: ruta } : {});
+  navegador = p;
+  p.then(
+    (b) => b.on('disconnected', () => {
+      if (navegador === p) navegador = null;
+    }),
+    () => {
+      if (navegador === p) navegador = null;
+    },
+  );
+  return p;
 }
 
 /** Convierte el HTML de la hoja en un PDF tamaño carta. No usa internet: todo va incrustado. */
 export async function htmlAPdf(html: string): Promise<Buffer> {
-  const b = await abrir();
+  let b = await abrir();
+  if (!b.isConnected()) {
+    navegador = null;
+    b = await abrir();
+  }
   const page = await b.newPage();
   try {
     await page.route('**/*', (r) => (r.request().url().startsWith('data:') ? r.continue() : r.abort()));
@@ -40,6 +55,7 @@ export async function htmlAPdf(html: string): Promise<Buffer> {
 }
 
 export async function cerrarNavegador() {
-  if (navegador) (await navegador).close();
+  const p = navegador;
   navegador = null;
+  if (p) await (await p.catch(() => null))?.close();
 }

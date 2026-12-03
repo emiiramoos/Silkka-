@@ -1,13 +1,14 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import {
-  ArrowLeft, Check, X, Send, Trophy, ThumbsDown, RotateCcw, Pencil, Download, ExternalLink, MessageCircle, Phone, Mail, StickyNote, Info, Lock,
+  ArrowLeft, Check, X, Send, Trophy, ThumbsDown, RotateCcw, Pencil, Download, ExternalLink, MessageCircle, Phone, Mail, StickyNote, Info, Lock, Maximize2,
 } from 'lucide-react';
 import { api } from '../api.ts';
 import { useYo } from '../main.tsx';
 import { pesos } from '../../../src/shared/calculo.ts';
 import type { Contenido, Estado, Totales } from '../../../src/shared/tipos.ts';
-import { Boton, Cargando, EstadoEtiqueta, Tarjeta, claseInput, cx, fechaLarga, haceCuanto, useAviso } from '../components/ui.tsx';
+import { Boton, Cargando, ErrorCarga, EstadoEtiqueta, Tarjeta, claseEnlace, claseInput, cx, fechaLarga, haceCuanto, useAviso, useCarga } from '../components/ui.tsx';
+import { Progreso } from '../components/Progreso.tsx';
 
 export interface Cot {
   id: number;
@@ -17,6 +18,8 @@ export interface Cot {
   origen: 'manual' | 'whatsapp';
   version: number;
   versionAprobada: number | null;
+  versionEnviada: number | null;
+  clienteTieneOtraVersion: { version: number; total: number } | null;
   disenoUrl: string | null;
   asignadoA: number | null;
   creado: string;
@@ -33,15 +36,13 @@ export function DetalleCotizacion() {
   const { id } = useParams();
   const yo = useYo();
   const avisar = useAviso();
-  const [c, setC] = useState<Cot | null>(null);
+  const { datos: c, error, recargar, reintentar } = useCarga<Cot>(`/cotizaciones/${id}`);
   const [ocupado, setOcupado] = useState<Accion | null>(null);
   const [confirmar, setConfirmar] = useState<Accion | null>(null);
   const [nota, setNota] = useState('');
+  const [guardandoNota, setGuardandoNota] = useState(false);
 
-  const cargar = useCallback(() => api<Cot>(`/cotizaciones/${id}`).then(setC), [id]);
-  useEffect(() => {
-    cargar();
-  }, [cargar]);
+  if (error) return <ErrorCarga texto={error} reintentar={reintentar} />;
   if (!c) return <Cargando />;
 
   const hacer = async (accion: Accion) => {
@@ -51,31 +52,34 @@ export function DetalleCotizacion() {
       await api(`/cotizaciones/${c.id}/accion`, { body: { accion, version: c.version } });
       avisar(
         {
-          aprobar: 'Cotización aprobada. Ya se puede enviar al cliente.',
-          rechazar: 'Cotización rechazada. No se enviará.',
-          enviar: 'Marcada como enviada al cliente.',
+          aprobar: 'Aprobada. Ya se puede mandar al cliente.',
+          rechazar: 'Rechazada. No se enviará al cliente.',
+          enviar: 'Listo: marcada como enviada.',
           ganada: '¡Felicidades! Marcada como ganada.',
-          perdida: 'Marcada como perdida.',
-          reabrir: 'Cotización reabierta.',
+          perdida: 'Cerrada sin venta.',
+          reabrir: 'Reabierta. Regresó a "Por revisar".',
         }[accion],
       );
-      await cargar();
     } catch (e) {
       avisar((e as Error).message, 'error');
-      await cargar();
     } finally {
+      recargar();
       setOcupado(null);
     }
   };
 
   const guardarNota = async () => {
     if (!nota.trim()) return;
+    setGuardandoNota(true);
     try {
       await api(`/cotizaciones/${c.id}/notas`, { body: { texto: nota } });
       setNota('');
-      cargar();
+      avisar('Nota guardada.');
+      recargar();
     } catch (e) {
       avisar((e as Error).message, 'error');
+    } finally {
+      setGuardandoNota(false);
     }
   };
 
@@ -84,73 +88,91 @@ export function DetalleCotizacion() {
   const cerrada = ['ganada', 'perdida', 'rechazada'].includes(c.estado);
   const tel = c.cliente.telefono.replace(/\D/g, '');
   const waTel = tel.length === 10 ? '52' + tel : tel;
+  const pdf = (v: number, descargar = false) => `/api/cotizaciones/${c.id}/pdf?v=${v}${descargar ? '&descargar=1' : ''}`;
+  const otra = c.clienteTieneOtraVersion;
+  const urlWhatsApp = `https://wa.me/${waTel}?text=${encodeURIComponent(`Hola ${c.cliente.nombre.split(' ')[0]}, te comparto tu cotización ${c.folio} de SILKKA.`)}`;
+  const editar = (
+    <Link to={`/cotizaciones/${c.id}/editar`} className="contents">
+      <Boton grande icono={<Pencil className="size-4" />} className="w-full">
+        Editar
+      </Boton>
+    </Link>
+  );
 
   // Siguiente paso, explicado en palabras simples
-  const paso: { titulo: string; texto: string; botones: ReactNode } = {
+  const paso: { titulo: string; texto: ReactNode; botones: ReactNode; tono: string } = {
     borrador: {
       titulo: esDueno ? 'Revisa y aprueba' : 'Esperando al dueño',
       texto: esDueno
-        ? 'Revisa la hoja. Si todo está bien, apruébala. Si algo no está bien, edítala o recházala.'
+        ? 'Revisa productos, cantidades y precios. Si todo está bien, apruébala. Si no, edítala o recházala.'
         : 'Solo el dueño puede aprobarla. Mientras tanto puedes editarla si falta algo.',
+      tono: 'border-amber-200 bg-amber-50',
       botones: esDueno ? (
-        <>
-          <Boton variante="exito" grande icono={<Check className="size-5" />} cargando={ocupado === 'aprobar'} onClick={() => hacer('aprobar')}>
-            Aprobar
+        <div className="flex flex-col gap-2 sm:max-w-md">
+          <Boton variante="exito" grande icono={<Check className="size-5" />} cargando={ocupado === 'aprobar'} onClick={() => hacer('aprobar')} className="w-full">
+            Aprobar versión {c.version}
           </Boton>
-          <Link to={`/cotizaciones/${c.id}/editar`}>
-            <Boton grande icono={<Pencil className="size-4" />} className="w-full">
-              Editar
+          <div className="grid grid-cols-2 gap-2">
+            {editar}
+            <Boton variante="peligro" grande icono={<X className="size-5" />} onClick={() => setConfirmar('rechazar')} className="w-full">
+              Rechazar
             </Boton>
-          </Link>
-          <Boton variante="peligro" grande icono={<X className="size-5" />} onClick={() => setConfirmar('rechazar')}>
-            Rechazar
-          </Boton>
-        </>
+          </div>
+        </div>
       ) : (
-        <Link to={`/cotizaciones/${c.id}/editar`}>
-          <Boton grande icono={<Pencil className="size-4" />}>
-            Editar
-          </Boton>
-        </Link>
+        <div className="sm:max-w-xs">{editar}</div>
       ),
     },
     aprobada: {
       titulo: 'Lista para enviar',
-      texto:
-        'El dueño ya la aprobó. Descarga el PDF, mándalo al cliente por WhatsApp y marca que ya se envió. Si la editas, tendrá que aprobarse otra vez.',
+      texto: 'El dueño ya la aprobó. Sigue estos 3 pasos:',
+      tono: 'border-sky-200 bg-sky-50',
       botones: (
-        <>
-          <Boton variante="primario" grande icono={<Send className="size-4" />} cargando={ocupado === 'enviar'} onClick={() => hacer('enviar')}>
-            Ya la envié al cliente
-          </Boton>
-          {tel && (
-            <a href={`https://wa.me/${waTel}?text=${encodeURIComponent(`Hola ${c.cliente.nombre.split(' ')[0]}, te comparto tu cotización ${c.folio} de SILKKA.`)}`} target="_blank" rel="noreferrer">
-              <Boton grande icono={<MessageCircle className="size-4" />} className="w-full">
-                Abrir WhatsApp
+        <ol className="flex flex-col gap-2 sm:max-w-md">
+          <PasoEnvio n={1} texto="Descarga el PDF">
+            <a href={pdf(c.version, true)} className="contents">
+              <Boton variante="primario" grande icono={<Download className="size-4" />} className="w-full">
+                Descargar PDF
               </Boton>
             </a>
+          </PasoEnvio>
+          {tel && (
+            <PasoEnvio n={2} texto="Abre el chat del cliente y adjunta el PDF">
+              <a href={urlWhatsApp} target="_blank" rel="noreferrer" className="contents">
+                <Boton grande icono={<MessageCircle className="size-4" />} className="w-full">
+                  Abrir WhatsApp
+                </Boton>
+              </a>
+            </PasoEnvio>
           )}
-        </>
+          <PasoEnvio n={tel ? 3 : 2} texto="Cuando ya lo tenga el cliente">
+            <Boton grande icono={<Send className="size-4" />} cargando={ocupado === 'enviar'} onClick={() => hacer('enviar')} className="w-full">
+              Marcar como enviada
+            </Boton>
+          </PasoEnvio>
+        </ol>
       ),
     },
     enviada: {
       titulo: '¿Qué respondió el cliente?',
       texto: 'Cuando el cliente confirme (o diga que no), márcalo aquí para llevar la cuenta.',
+      tono: 'border-violet-200 bg-violet-50',
       botones: (
-        <>
+        <div className="grid gap-2 sm:max-w-md sm:grid-cols-2">
           <Boton variante="exito" grande icono={<Trophy className="size-4" />} cargando={ocupado === 'ganada'} onClick={() => hacer('ganada')}>
-            Aceptó: ganada
+            Marcar como ganada
           </Boton>
           <Boton grande icono={<ThumbsDown className="size-4" />} onClick={() => setConfirmar('perdida')}>
-            No aceptó
+            Cerrar sin venta
           </Boton>
-        </>
+        </div>
       ),
     },
-    ganada: { titulo: '¡Pedido ganado!', texto: 'Esta cotización se convirtió en pedido.', botones: null },
+    ganada: { titulo: '¡Pedido ganado!', texto: 'Esta cotización se convirtió en pedido.', tono: 'border-emerald-200 bg-emerald-50', botones: null },
     perdida: {
-      titulo: 'No se concretó',
+      titulo: 'Cerrada sin venta',
       texto: 'Si el cliente regresa, puedes reabrirla y volver a empezar.',
+      tono: 'border-neutral-200 bg-white',
       botones: (
         <Boton grande icono={<RotateCcw className="size-4" />} cargando={ocupado === 'reabrir'} onClick={() => hacer('reabrir')}>
           Reabrir
@@ -160,6 +182,7 @@ export function DetalleCotizacion() {
     rechazada: {
       titulo: 'Rechazada por el dueño',
       texto: 'No se envió al cliente. Puedes reabrirla para corregirla.',
+      tono: 'border-red-200 bg-red-50',
       botones: (
         <Boton grande icono={<RotateCcw className="size-4" />} cargando={ocupado === 'reabrir'} onClick={() => hacer('reabrir')}>
           Reabrir
@@ -169,63 +192,103 @@ export function DetalleCotizacion() {
   }[c.estado];
 
   return (
-    <div className="flex flex-col gap-5">
-      <Link to="/cotizaciones" className="flex w-fit items-center gap-1 text-sm text-neutral-500 hover:text-neutral-900">
+    <div className="flex flex-col gap-4 md:gap-5">
+      <Link to="/cotizaciones" className="flex w-fit items-center gap-1 text-sm text-neutral-600 hover:text-neutral-900">
         <ArrowLeft className="size-4" /> Cotizaciones
       </Link>
 
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <div className="flex flex-wrap items-center gap-3">
-            <h1 className="font-display text-3xl font-bold">{c.cliente.empresaEvento || c.cliente.nombre}</h1>
-            <EstadoEtiqueta estado={c.estado} grande />
-          </div>
-          <p className="mt-1 text-neutral-500">
-            {c.folio} · versión {c.version}
+      <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-2">
+        <div className="min-w-0">
+          <h1 className="font-display text-[28px] leading-tight font-bold md:text-[32px]">{c.cliente.empresaEvento || c.cliente.nombre}</h1>
+          <div className="mt-1.5 flex flex-wrap items-center gap-2 text-sm text-neutral-500">
+            <EstadoEtiqueta estado={c.estado} />
+            <span className="whitespace-nowrap">
+              {c.folio} · versión {c.version}
+            </span>
             {c.origen === 'whatsapp' && (
-              <span className="ml-2 inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-xs text-emerald-700">
+              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-800">
                 <MessageCircle className="size-3" /> Llegó por WhatsApp
               </span>
             )}
-          </p>
+          </div>
         </div>
         <div className="sm:text-right">
-          <div className="text-sm text-neutral-500">Total con IVA</div>
-          <div className="font-display text-3xl font-bold tabular-nums">{pesos(c.totales.total)}</div>
+          <div className="text-xs text-neutral-500">Total con IVA</div>
+          <div className="font-display text-[28px] leading-tight font-bold tabular-nums">{pesos(c.totales.total)}</div>
         </div>
       </div>
 
-      {/* Siguiente paso */}
-      <div
-        className={cx(
-          'rounded-2xl border p-5',
-          c.estado === 'borrador' ? 'border-amber-200 bg-amber-50' : c.estado === 'aprobada' ? 'border-sky-200 bg-sky-50' : c.estado === 'ganada' ? 'border-emerald-200 bg-emerald-50' : 'border-neutral-200 bg-white',
-        )}
-      >
-        <div className="flex items-start gap-3">
-          <Info className="mt-0.5 size-5 shrink-0 text-neutral-500" />
-          <div className="flex-1">
-            <h2 className="text-lg font-semibold">{paso.titulo}</h2>
-            <p className="text-sm text-neutral-600">{paso.texto}</p>
-            {paso.botones && <div className="mt-4 grid gap-2 sm:flex sm:flex-wrap">{paso.botones}</div>}
-            {c.estado === 'borrador' && !esDueno && (
-              <p className="mt-3 flex items-center gap-1.5 text-xs text-neutral-500">
-                <Lock className="size-3.5" /> Ninguna cotización llega al cliente sin la aprobación del dueño.
+      <div className="rounded-xl border border-neutral-200 bg-white px-3 py-3 md:px-5">
+        <Progreso estado={c.estado} />
+      </div>
+
+      {/* En celular, lo que se cotiza va antes de aprobar: la hoja carta no se lee a ese tamaño */}
+      {c.estado === 'borrador' && (
+        <div className="lg:hidden">
+          <ResumenProductos c={c} />
+        </div>
+      )}
+
+      {otra && (
+        <div className="rounded-xl border border-violet-200 bg-violet-50 p-4 md:p-5">
+          <div className="flex items-start gap-3">
+            <Info className="mt-0.5 size-5 shrink-0 text-violet-700" />
+            <div className="min-w-0 flex-1">
+              <h2 className="font-sans text-base font-semibold">El cliente tiene la versión {otra.version}</h2>
+              <p className="text-sm text-neutral-700">
+                Le enviaron la versión {otra.version} ({pesos(otra.total)}). Esta versión {c.version} todavía no la ve. Si el cliente responde sobre la que ya tiene, regístralo aquí:
               </p>
-            )}
+              <div className="mt-3 flex flex-wrap gap-2">
+                <Boton variante="exito" icono={<Trophy className="size-4" />} cargando={ocupado === 'ganada'} onClick={() => hacer('ganada')}>
+                  Aceptó la versión {otra.version}
+                </Boton>
+                <Boton icono={<ThumbsDown className="size-4" />} onClick={() => setConfirmar('perdida')}>
+                  Cerrar sin venta
+                </Boton>
+                <a href={pdf(otra.version)} target="_blank" rel="noreferrer" className={cx(claseEnlace, 'inline-flex min-h-10 items-center gap-1 px-2 text-sm')}>
+                  <ExternalLink className="size-4" /> Ver la que tiene
+                </a>
+              </div>
+            </div>
           </div>
         </div>
-      </div>
+      )}
+
+      {/* Siguiente paso */}
+      <section className={cx('rounded-xl border p-4 md:p-5', paso.tono)} aria-label="Siguiente paso">
+        <div className="text-xs font-semibold tracking-wide text-neutral-500 uppercase">Siguiente paso</div>
+        <h2 className="mt-0.5 font-sans text-lg font-semibold">{paso.titulo}</h2>
+        <p className="text-sm text-neutral-700">{paso.texto}</p>
+        {paso.botones && <div className="mt-3">{paso.botones}</div>}
+        {c.estado === 'borrador' && (
+          <p className="mt-3 flex items-center gap-1.5 text-xs text-neutral-600">
+            <Lock className="size-3.5" /> Ninguna cotización llega al cliente sin la aprobación del dueño.
+          </p>
+        )}
+      </section>
+
+      {c.estado !== 'borrador' && (
+        <div className="lg:hidden">
+          <ResumenProductos c={c} />
+        </div>
+      )}
 
       <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_360px]">
         <div className="flex min-w-0 flex-col gap-3">
-          <div className="flex flex-wrap gap-2">
-            <a href={`/api/cotizaciones/${c.id}/pdf?v=${c.version}`} target="_blank" rel="noreferrer">
-              <Boton icono={<ExternalLink className="size-4" />}>{aprobada ? 'Ver PDF' : 'Ver borrador'}</Boton>
-            </a>
-            {aprobada && (
-              <a href={`/api/cotizaciones/${c.id}/pdf?descargar=1&v=${c.version}`}>
-                <Boton icono={<Download className="size-4" />}>Descargar PDF</Boton>
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="mr-auto font-sans text-base font-semibold">{aprobada ? 'Hoja para el cliente' : 'Vista previa (interna)'}</h2>
+            {aprobada ? (
+              <>
+                <a href={pdf(c.version)} target="_blank" rel="noreferrer">
+                  <Boton icono={<ExternalLink className="size-4" />}>Ver PDF</Boton>
+                </a>
+                <a href={pdf(c.version, true)}>
+                  <Boton icono={<Download className="size-4" />}>Descargar</Boton>
+                </a>
+              </>
+            ) : (
+              <a href={`/api/cotizaciones/${c.id}/hoja?v=${c.version}`} target="_blank" rel="noreferrer">
+                <Boton icono={<Maximize2 className="size-4" />}>Ver en grande</Boton>
               </a>
             )}
             {!cerrada && c.estado !== 'borrador' && (
@@ -235,68 +298,65 @@ export function DetalleCotizacion() {
             )}
           </div>
           {!aprobada && !cerrada && (
-            <p className="text-xs text-neutral-500">Mientras no esté aprobada, el PDF lleva la marca "BORRADOR · NO ENVIAR".</p>
+            <p className="flex items-center gap-1.5 text-xs text-neutral-600">
+              <Lock className="size-3.5" /> El PDF para el cliente se habilita cuando el dueño aprueba. Mientras, la vista lleva la marca "BORRADOR · NO ENVIAR".
+            </p>
           )}
           <VistaHoja src={`/api/cotizaciones/${c.id}/hoja?v=${c.version}`} />
         </div>
 
         <div className="flex min-w-0 flex-col gap-5">
-          <Tarjeta titulo="Cliente" accion={<Link to={`/clientes/${c.cliente.id}`} className="text-sm font-medium text-acento">Ver historial</Link>}>
+          <Tarjeta titulo="Cliente" accion={<Link to={`/clientes/${c.cliente.id}`} className={cx(claseEnlace, 'text-sm')}>Ver historial</Link>}>
             <div className="font-semibold">{c.cliente.nombre}</div>
             {c.cliente.empresaEvento && <div className="text-sm text-neutral-500">{c.cliente.empresaEvento}</div>}
-            <div className="mt-3 flex flex-col gap-2 text-sm">
+            <div className="mt-3 flex flex-col gap-1 text-sm">
               {tel && (
-                <a href={`https://wa.me/${waTel}`} target="_blank" rel="noreferrer" className="flex items-center gap-2 text-neutral-700 hover:text-acento">
+                <a href={`https://wa.me/${waTel}`} target="_blank" rel="noreferrer" className="flex min-h-9 items-center gap-2 text-neutral-700 hover:text-acento-texto">
                   <Phone className="size-4 text-neutral-400" /> {c.cliente.telefono}
                 </a>
               )}
               {c.cliente.correo && (
-                <a href={`mailto:${c.cliente.correo}`} className="flex items-center gap-2 text-neutral-700 hover:text-acento">
+                <a href={`mailto:${c.cliente.correo}`} className="flex min-h-9 items-center gap-2 text-neutral-700 hover:text-acento-texto">
                   <Mail className="size-4 text-neutral-400" /> {c.cliente.correo}
                 </a>
               )}
             </div>
           </Tarjeta>
 
-          <Tarjeta titulo="Resumen">
-            <dl className="flex flex-col gap-1.5 text-sm">
-              <Fila t="Piezas" v={String(c.totales.piezas)} />
-              <Fila t="Subtotal" v={pesos(c.totales.subtotal)} />
-              {c.totales.descuento > 0 && <Fila t={`Descuento ${c.contenido.descuentoPct}%`} v={'−' + pesos(c.totales.descuento)} />}
-              <Fila t="IVA 16%" v={pesos(c.totales.iva)} />
-              <div className="my-1 border-t border-neutral-200" />
-              <Fila t="Total" v={pesos(c.totales.total)} fuerte />
-              <Fila t={`Anticipo ${c.contenido.anticipoPct}%`} v={pesos(c.totales.anticipo)} />
-              <Fila t="Saldo contra entrega" v={pesos(c.totales.saldo)} />
-            </dl>
-          </Tarjeta>
+          <div className="hidden lg:block">
+            <ResumenProductos c={c} />
+          </div>
 
           <Tarjeta titulo="Historial y notas">
-            <div className="mb-4 flex gap-2">
-              <input
-                className={claseInput}
-                placeholder="Escribe una nota para el equipo…"
+            <label className="mb-4 block">
+              <span className="text-sm font-medium text-neutral-700">Nota interna</span>
+              <textarea
+                className={cx(claseInput, 'mt-1 min-h-20 resize-y')}
+                placeholder="Ej. El cliente pidió cambiar el color del cuello"
                 value={nota}
                 onChange={(e) => setNota(e.target.value)}
-                onKeyDown={(e) => e.key === 'Enter' && guardarNota()}
+                onKeyDown={(e) => e.key === 'Enter' && (e.metaKey || e.ctrlKey) && guardarNota()}
               />
-              <Boton variante="oscuro" onClick={guardarNota} aria-label="Guardar nota">
-                <StickyNote className="size-4" />
-              </Boton>
-            </div>
+              <span className="mt-1 flex items-center justify-between gap-2">
+                <span className="text-xs text-neutral-500">Solo la ve el equipo. El cliente nunca la ve.</span>
+                <Boton variante="oscuro" onClick={guardarNota} cargando={guardandoNota} disabled={!nota.trim()} icono={<StickyNote className="size-4" />}>
+                  Guardar nota
+                </Boton>
+              </span>
+            </label>
             <ol className="relative flex flex-col gap-4 border-l border-neutral-200 pl-4">
               {c.eventos.map((e) => (
                 <li key={e.id} className="relative">
                   <span className={cx('absolute top-1.5 -left-[21px] size-2.5 rounded-full ring-4 ring-white', e.tipo === 'nota' ? 'bg-acento' : 'bg-neutral-300')} />
                   {e.tipo === 'nota' ? (
-                    <div className="rounded-xl bg-sky-50 px-3 py-2 text-sm">
-                      <div className="text-xs font-medium text-sky-700">{e.usuario}</div>
+                    <div className="rounded-lg bg-acento-claro px-3 py-2 text-sm">
+                      <div className="text-xs font-semibold text-acento-texto">Nota de {e.usuario}</div>
                       {e.mensaje}
                     </div>
                   ) : (
                     <p className="text-sm text-neutral-700">{e.mensaje}</p>
                   )}
-                  <p className="mt-0.5 text-xs text-neutral-400" title={fechaLarga(e.creado)}>
+                  <p className="mt-0.5 text-xs text-neutral-500" title={fechaLarga(e.creado)}>
                     {haceCuanto(e.creado)}
                   </p>
                 </li>
@@ -308,14 +368,86 @@ export function DetalleCotizacion() {
 
       {confirmar && (
         <Confirmacion
-          titulo={confirmar === 'rechazar' ? '¿Rechazar esta cotización?' : '¿Marcar como perdida?'}
+          titulo={confirmar === 'rechazar' ? '¿Rechazar esta cotización?' : '¿Cerrar sin venta?'}
           texto={confirmar === 'rechazar' ? 'No se enviará al cliente. Podrás reabrirla después si cambias de opinión.' : 'Quedará en "Sin venta". Podrás reabrirla si el cliente regresa.'}
-          boton={confirmar === 'rechazar' ? 'Sí, rechazar' : 'Sí, marcar perdida'}
+          boton={confirmar === 'rechazar' ? 'Sí, rechazar' : 'Sí, cerrar sin venta'}
           alConfirmar={() => hacer(confirmar)}
           alCancelar={() => setConfirmar(null)}
         />
       )}
     </div>
+  );
+}
+
+function PasoEnvio({ n, texto, children }: { n: number; texto: string; children: ReactNode }) {
+  return (
+    <li className="flex items-center gap-3">
+      <span className="grid size-7 shrink-0 place-items-center rounded-full bg-white text-sm font-bold text-sky-800 ring-1 ring-sky-200">{n}</span>
+      <div className="flex min-w-0 flex-1 flex-col gap-1">
+        <span className="text-xs text-neutral-600">{texto}</span>
+        {children}
+      </div>
+    </li>
+  );
+}
+
+/** Lo que se cotiza, legible en cualquier pantalla. */
+function ResumenProductos({ c }: { c: Cot }) {
+  const t = c.totales;
+  return (
+    <Tarjeta titulo={`Qué se cotiza · ${t.piezas} piezas`}>
+      <ul className="flex flex-col divide-y divide-neutral-100">
+        {c.contenido.productos.map((p) => (
+          <li key={p.id} className="py-2.5 first:pt-0">
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <div className="font-medium">{p.nombre}</div>
+                <div className="text-xs text-neutral-500 tabular-nums">
+                  {p.cantidad} × {pesos(p.precioUnitario)}
+                  {p.tecnicas.length > 0 && ` · ${p.tecnicas.join(', ')}`}
+                </div>
+                {p.tallas && Object.values(p.tallas).some(Boolean) && (
+                  <div className="text-xs text-neutral-500">
+                    Tallas: {Object.entries(p.tallas).filter(([, n]) => n).map(([k, n]) => `${k} ${n}`).join(' · ')}
+                  </div>
+                )}
+              </div>
+              <div className="font-semibold tabular-nums">{pesos(p.precioUnitario * p.cantidad)}</div>
+            </div>
+          </li>
+        ))}
+        {c.contenido.cargos.map((x) => (
+          <li key={x.id} className="flex justify-between gap-3 py-2.5 text-sm">
+            <span>
+              {x.nombre} <span className="text-xs text-neutral-500">· por pedido</span>
+            </span>
+            <span className="font-semibold tabular-nums">{pesos(x.monto)}</span>
+          </li>
+        ))}
+      </ul>
+      <dl className="mt-2 flex flex-col gap-1.5 border-t border-neutral-200 pt-3 text-sm">
+        <Fila t="Subtotal" v={pesos(t.subtotal)} />
+        {t.descuento > 0 && <Fila t={`Descuento ${c.contenido.descuentoPct}% (productos)`} v={'−' + pesos(t.descuento)} />}
+        <Fila t="IVA 16%" v={pesos(t.iva)} />
+        <Fila t="Total" v={pesos(t.total)} fuerte />
+        <Fila t={`Anticipo ${c.contenido.anticipoPct}%`} v={pesos(t.anticipo)} />
+        <Fila t="Saldo contra entrega" v={pesos(t.saldo)} />
+      </dl>
+      {(c.contenido.entrega || c.contenido.notasCliente) && (
+        <div className="mt-3 flex flex-col gap-1 rounded-lg bg-neutral-50 p-3 text-xs text-neutral-600">
+          {c.contenido.entrega && (
+            <div>
+              <span className="font-semibold">Entrega:</span> {c.contenido.entrega}
+            </div>
+          )}
+          {c.contenido.notasCliente && (
+            <div className="whitespace-pre-line">
+              <span className="font-semibold">Notas para el cliente:</span> {c.contenido.notasCliente}
+            </div>
+          )}
+        </div>
+      )}
+    </Tarjeta>
   );
 }
 
@@ -338,7 +470,7 @@ export function VistaHoja({ src }: { src: string }) {
     return () => ro.disconnect();
   }, []);
   return (
-    <div ref={caja} className="overflow-hidden rounded-xl border border-neutral-200 bg-white shadow-sm" style={{ height: alto * escala }}>
+    <div ref={caja} className="overflow-hidden rounded-xl border border-neutral-200 bg-white" style={{ height: alto * escala }}>
       <iframe
         title="Vista de la cotización"
         src={src}
@@ -357,8 +489,8 @@ function Confirmacion({ titulo, texto, boton, alConfirmar, alCancelar }: { titul
   }, [alCancelar]);
   return (
     <div className="fixed inset-0 z-50 grid place-items-center bg-black/40 p-4" onClick={alCancelar}>
-      <div role="dialog" aria-modal="true" className="w-full max-w-sm rounded-2xl bg-white p-6 shadow-xl" onClick={(e) => e.stopPropagation()}>
-        <h2 className="text-xl font-bold">{titulo}</h2>
+      <div role="dialog" aria-modal="true" aria-label={titulo} className="w-full max-w-sm rounded-xl bg-white p-6 shadow-xl" onClick={(e) => e.stopPropagation()}>
+        <h2 className="font-sans text-lg font-semibold">{titulo}</h2>
         <p className="mt-2 text-sm text-neutral-600">{texto}</p>
         <div className="mt-6 flex justify-end gap-2">
           <Boton onClick={alCancelar}>Cancelar</Boton>

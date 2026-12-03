@@ -13,8 +13,8 @@ Cada cotización avanza así:
 | Paso | Estado | Qué significa | Quién actúa |
 |---|---|---|---|
 | 1 | **Por revisar** | Se creó (a mano o desde WhatsApp). El cliente todavía no la ve. | El dueño la **aprueba**, la **edita** o la **rechaza**. |
-| 2 | **Aprobada** | El dueño ya dio el visto bueno. | Cualquiera descarga el PDF, lo manda al cliente y pulsa **"Ya la envié al cliente"**. |
-| 3 | **Enviada** | El cliente ya la tiene. | Cuando responda: **"Aceptó: ganada"** o **"No aceptó"**. |
+| 2 | **Lista para enviar** | El dueño ya dio el visto bueno. | Cualquiera descarga el PDF, lo manda por WhatsApp y pulsa **"Marcar como enviada"**. |
+| 3 | **Enviada** | El cliente ya la tiene. | Cuando responda: **"Marcar como ganada"** o **"Cerrar sin venta"**. |
 | 4 | **Ganada** / **Sin venta** | Se cerró. | Si el cliente regresa, se puede **reabrir**. |
 
 Reglas que el sistema hace cumplir siempre:
@@ -22,8 +22,10 @@ Reglas que el sistema hace cumplir siempre:
 - **Solo el dueño aprueba o rechaza.** Una cotización no se puede marcar como enviada si no está aprobada.
 - **Si alguien edita una cotización aprobada, regresa a "Por revisar"** y hay que aprobarla de nuevo.
 - Si dos personas tienen abierta la misma cotización y una la cambia, la otra no puede aprobar la versión vieja.
-- Mientras una cotización no esté aprobada, su PDF lleva la marca **"BORRADOR · NO ENVIAR"** y no se puede descargar para el cliente.
-- Cada versión queda guardada: si se edita después de enviarla, se conserva lo que recibió el cliente.
+- **El servidor solo genera el PDF de versiones aprobadas.** Antes de aprobar solo hay una vista previa interna con la marca **"BORRADOR · NO ENVIAR"**.
+- Al aprobar, se congelan los datos del negocio de esa versión (banco, términos, vigencia, quién atiende): si después cambias el `.env`, esa cotización no cambia.
+- Cada versión queda guardada. Si se edita una cotización ya enviada, el cliente conserva la versión que recibió; si responde sobre esa, se registra **"Aceptó la versión N"** y se restaura exactamente lo que se le mandó.
+- Siempre queda al menos un dueño activo. Tras 8 contraseñas incorrectas, la cuenta se bloquea 15 minutos.
 - Cada movimiento queda en el **historial**, con quién lo hizo y cuándo. También se pueden dejar **notas** para el equipo.
 
 Pantallas:
@@ -126,7 +128,8 @@ curl -X POST https://TU-DOMINIO/api/v1/cotizaciones \
   }'
 ```
 
-- Los montos van en **centavos** (`38500` = $385.00), sin IVA.
+- Los montos van en **centavos** (`38500` = $385.00), sin IVA. Los porcentajes llevan máximo 2 decimales.
+- `tallas` es opcional (`{"CH": 4, "M": 8}`); si se manda, debe sumar exactamente `cantidad`.
 - `referenciaExterna` evita duplicados: si el agente manda la misma dos veces, regresa la cotización que ya existe.
 - Responde `{ "id", "folio", "estado": "borrador", "duplicada" }`.
 
@@ -143,3 +146,5 @@ docs/           requisitos y plan del cotizador automático
 ```
 
 La base de datos es un archivo SQLite (`data/silkka.db`). En el hosting debe vivir en un **disco persistente**.
+
+En el hosting, la cookie de sesión siempre va con `Secure` (solo HTTPS). Si el servidor está detrás de un proxy (Railway, Cloudflare), pon `TRUST_PROXY=1` en `.env` para que el límite de intentos use la IP real.

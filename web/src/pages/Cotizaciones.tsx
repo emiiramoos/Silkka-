@@ -1,41 +1,57 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { Search, LayoutGrid, List, MessageCircle, FileText, Plus } from 'lucide-react';
+import { Link, useSearchParams } from 'react-router-dom';
+import { Search, LayoutGrid, List, MessageCircle, FileText, Plus, SearchX, X } from 'lucide-react';
 import { api } from '../api.ts';
 import { pesos } from '../../../src/shared/calculo.ts';
 import { ESTADOS, ESTADO_INFO, type Estado } from '../../../src/shared/tipos.ts';
-import { Boton, Cargando, EstadoEtiqueta, Vacio, claseInput, cx, haceCuanto, PUNTO_ESTADO } from '../components/ui.tsx';
+import { Boton, Cargando, ErrorCarga, EstadoEtiqueta, TituloPagina, Vacio, claseInput, cx, haceCuanto, PUNTO_ESTADO } from '../components/ui.tsx';
 import type { FilaCot } from './Inicio.tsx';
 
-const COLUMNAS: { titulo: string; estados: Estado[]; punto: string }[] = [
-  { titulo: 'Por revisar', estados: ['borrador'], punto: PUNTO_ESTADO.borrador },
-  { titulo: 'Aprobadas', estados: ['aprobada'], punto: PUNTO_ESTADO.aprobada },
-  { titulo: 'Enviadas', estados: ['enviada'], punto: PUNTO_ESTADO.enviada },
-  { titulo: 'Ganadas', estados: ['ganada'], punto: PUNTO_ESTADO.ganada },
-  { titulo: 'Sin venta', estados: ['perdida', 'rechazada'], punto: PUNTO_ESTADO.perdida },
+const COLUMNAS: { titulo: string; estados: Estado[]; punto: string; vacio: string }[] = [
+  { titulo: 'Por revisar', estados: ['borrador'], punto: PUNTO_ESTADO.borrador, vacio: 'Nada esperando al dueño.' },
+  { titulo: 'Por enviar', estados: ['aprobada'], punto: PUNTO_ESTADO.aprobada, vacio: 'Nada aprobado sin enviar.' },
+  { titulo: 'Enviadas', estados: ['enviada'], punto: PUNTO_ESTADO.enviada, vacio: 'Ningún cliente pendiente de responder.' },
+  { titulo: 'Ganadas', estados: ['ganada'], punto: PUNTO_ESTADO.ganada, vacio: 'Aquí caen los pedidos aceptados.' },
+  { titulo: 'Cerradas', estados: ['perdida', 'rechazada'], punto: PUNTO_ESTADO.perdida, vacio: 'Sin venta y rechazadas.' },
 ];
 
-const leerVista = () => {
+type Vista = 'tablero' | 'lista';
+const leerVista = (): Vista => {
   try {
-    return localStorage.getItem('silkka_vista') === 'lista' ? 'lista' : 'tablero';
+    const v = localStorage.getItem('silkka_vista');
+    if (v === 'lista' || v === 'tablero') return v;
   } catch {
-    return 'tablero';
+    /* sin almacenamiento */
   }
+  // En celular, la lista se lee mejor que un tablero con desplazamiento lateral
+  return window.matchMedia('(min-width: 768px)').matches ? 'tablero' : 'lista';
 };
 
 export function Cotizaciones() {
   const [params, setParams] = useSearchParams();
   const [todas, setTodas] = useState<FilaCot[] | null>(null);
+  const [error, setError] = useState('');
+  const [intento, setIntento] = useState(0);
   const [q, setQ] = useState('');
-  const [vista, setVista] = useState<'tablero' | 'lista'>(leerVista);
+  const [vista, setVista] = useState<Vista>(leerVista);
   const estado = (params.get('estado') as Estado | null) ?? '';
 
   useEffect(() => {
-    const t = setTimeout(() => api<FilaCot[]>(`/cotizaciones?q=${encodeURIComponent(q)}`).then(setTodas), q ? 250 : 0);
-    return () => clearTimeout(t);
-  }, [q]);
+    let vigente = true;
+    const t = setTimeout(
+      () =>
+        api<FilaCot[]>(`/cotizaciones?q=${encodeURIComponent(q)}`)
+          .then((d) => vigente && (setTodas(d), setError('')))
+          .catch((e: Error) => vigente && setError(e.message === 'Failed to fetch' ? 'No hay conexión con el servidor.' : e.message)),
+      q ? 250 : 0,
+    );
+    return () => {
+      vigente = false;
+      clearTimeout(t);
+    };
+  }, [q, intento]);
 
-  const cambiarVista = (v: 'tablero' | 'lista') => {
+  const cambiarVista = (v: Vista) => {
     setVista(v);
     try {
       localStorage.setItem('silkka_vista', v);
@@ -50,38 +66,106 @@ export function Cotizaciones() {
     return m;
   }, [todas]);
   const filtradas = todas?.filter((c) => !estado || c.estado === estado) ?? [];
-  const verLista = vista === 'lista' || !!estado;
+  const verLista = vista === 'lista';
+  const limpiarBusqueda = () => setQ('');
+
+  let cuerpo;
+  if (error && !todas) cuerpo = <ErrorCarga texto={error} reintentar={() => setIntento((n) => n + 1)} />;
+  else if (!todas) cuerpo = <Cargando />;
+  else if (todas.length === 0 && !q)
+    cuerpo = (
+      <Vacio
+        icono={<FileText />}
+        titulo="Todavía no hay cotizaciones"
+        texto="Crea la primera. Las que lleguen por WhatsApp también aparecerán aquí."
+        accion={
+          <Link to="/cotizaciones/nueva">
+            <Boton variante="primario" icono={<Plus className="size-4" />}>
+              Crear cotización
+            </Boton>
+          </Link>
+        }
+      />
+    );
+  else if (filtradas.length === 0 && q)
+    cuerpo = (
+      <Vacio
+        icono={<SearchX />}
+        titulo={`Nada coincide con "${q}"`}
+        texto="Prueba con el nombre del cliente, el evento, el folio (SLK-0001) o los últimos dígitos del teléfono."
+        accion={<Boton onClick={limpiarBusqueda}>Limpiar búsqueda</Boton>}
+      />
+    );
+  else if (filtradas.length === 0 && estado)
+    cuerpo = (
+      <Vacio
+        icono={<FileText />}
+        titulo={`No hay cotizaciones en "${ESTADO_INFO[estado].nombre}"`}
+        texto={ESTADO_INFO[estado].ayuda}
+        accion={<Boton onClick={() => setParams({})}>Ver todas</Boton>}
+      />
+    );
+  else if (verLista) cuerpo = <Lista filas={filtradas} />;
+  else
+    cuerpo = (
+      <div className="-mx-4 grid auto-cols-[minmax(200px,82vw)] grid-flow-col gap-3 overflow-x-auto px-4 pb-3 sm:auto-cols-[minmax(200px,1fr)] md:mx-0 md:px-0">
+        {COLUMNAS.filter((col) => !estado || col.estados.includes(estado)).map((col) => {
+          const items = filtradas.filter((c) => col.estados.includes(c.estado));
+          const suma = items.reduce((s, c) => s + c.total, 0);
+          return (
+            <section key={col.titulo} aria-label={col.titulo} className="flex flex-col gap-2 rounded-xl bg-neutral-200/50 p-2.5">
+              <header className="flex items-baseline justify-between gap-2 px-1 pt-0.5 pb-1">
+                <h2 className="flex items-center gap-2 font-sans text-sm font-semibold">
+                  <span className={cx('size-2.5 rounded-full', col.punto)} />
+                  {col.titulo}
+                  <span className="rounded-full bg-white px-2 text-xs font-medium text-neutral-600">{items.length}</span>
+                </h2>
+                {items.length > 0 && <span className="text-xs text-neutral-500 tabular-nums">{pesos(suma)}</span>}
+              </header>
+              {items.map((c) => (
+                <TarjetaCot key={c.id} c={c} />
+              ))}
+              {items.length === 0 && <p className="px-1 py-3 text-xs text-neutral-500">{col.vacio}</p>}
+            </section>
+          );
+        })}
+      </div>
+    );
 
   return (
-    <div className="flex flex-col gap-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="font-display text-3xl font-bold">Cotizaciones</h1>
-        <Link to="/cotizaciones/nueva" className="hidden md:block">
-          <Boton variante="primario" icono={<Plus className="size-4" />}>
-            Nueva cotización
-          </Boton>
-        </Link>
-      </div>
+    <div className="flex flex-col gap-4">
+      <TituloPagina sub={todas ? `${filtradas.length} ${filtradas.length === 1 ? 'cotización' : 'cotizaciones'}${estado || q ? ' con este filtro' : ''}` : undefined}>
+        Cotizaciones
+      </TituloPagina>
 
-      <div className="flex flex-col gap-3 md:flex-row md:items-center">
+      <div className="flex flex-col gap-2 md:flex-row md:items-center">
         <div className="relative flex-1">
           <Search className="pointer-events-none absolute top-1/2 left-3 size-5 -translate-y-1/2 text-neutral-400" />
-          <input className={cx(claseInput, 'pl-10')} placeholder="Buscar por cliente, evento, folio o teléfono" value={q} onChange={(e) => setQ(e.target.value)} />
+          <input
+            className={cx(claseInput, 'pr-10 pl-10')}
+            placeholder="Buscar cliente, evento, folio o teléfono"
+            aria-label="Buscar cotizaciones"
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+          />
+          {q && (
+            <button onClick={limpiarBusqueda} aria-label="Limpiar búsqueda" className="absolute top-1/2 right-1.5 grid size-9 -translate-y-1/2 cursor-pointer place-items-center rounded-lg text-neutral-500 hover:bg-neutral-100">
+              <X className="size-4" />
+            </button>
+          )}
         </div>
-        <div className="flex rounded-xl border border-neutral-300 bg-white p-1">
+        <div className="flex rounded-xl border border-neutral-300 bg-white p-1" role="group" aria-label="Cómo ver las cotizaciones">
           {(
             [
-              ['tablero', 'Tablero', LayoutGrid],
               ['lista', 'Lista', List],
+              ['tablero', 'Tablero', LayoutGrid],
             ] as const
           ).map(([v, t, I]) => (
             <button
               key={v}
-              onClick={() => {
-                cambiarVista(v);
-                if (v === 'tablero') setParams({});
-              }}
-              className={cx('flex min-h-9 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-lg px-3 text-sm', !verLista === (v === 'tablero') ? 'bg-tinta text-white' : 'text-neutral-600')}
+              onClick={() => cambiarVista(v)}
+              aria-pressed={vista === v}
+              className={cx('flex min-h-9 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-lg px-3 text-sm font-medium', vista === v ? 'bg-tinta text-white' : 'text-neutral-600')}
             >
               <I className="size-4" /> {t}
             </button>
@@ -89,65 +173,19 @@ export function Cotizaciones() {
         </div>
       </div>
 
-      <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 md:mx-0 md:flex-wrap md:px-0">
+      <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 md:mx-0 md:flex-wrap md:px-0" role="group" aria-label="Filtrar por estado">
         <Chip activo={!estado} onClick={() => setParams({})}>
-          Todas <span className="text-neutral-400">{todas?.length ?? ''}</span>
+          Todas <span className="opacity-60">{todas?.length ?? ''}</span>
         </Chip>
         {ESTADOS.map((e) => (
-          <Chip
-            key={e}
-            activo={estado === e}
-            onClick={() => {
-              setParams({ estado: e });
-            }}
-          >
+          <Chip key={e} activo={estado === e} onClick={() => setParams(estado === e ? {} : { estado: e })}>
             <span className={cx('size-2 rounded-full', PUNTO_ESTADO[e])} />
-            {ESTADO_INFO[e].nombre} <span className="text-neutral-400">{conteo[e] ?? 0}</span>
+            {ESTADO_INFO[e].nombre} <span className="opacity-60">{conteo[e] ?? 0}</span>
           </Chip>
         ))}
       </div>
 
-      {!todas ? (
-        <Cargando />
-      ) : todas.length === 0 && !q ? (
-        <Vacio
-          icono={<FileText className="size-6" />}
-          titulo="Todavía no hay cotizaciones"
-          texto="Crea la primera, o espera a que el agente de WhatsApp mande una."
-          accion={
-            <Link to="/cotizaciones/nueva">
-              <Boton variante="primario" icono={<Plus className="size-4" />}>
-                Crear cotización
-              </Boton>
-            </Link>
-          }
-        />
-      ) : verLista ? (
-        <Lista filas={filtradas} />
-      ) : (
-        <div className="-mx-4 flex snap-x gap-4 overflow-x-auto px-4 pb-4 md:mx-0 md:grid md:grid-cols-5 md:overflow-visible md:px-0">
-          {COLUMNAS.map((col) => {
-            const items = filtradas.filter((c) => col.estados.includes(c.estado));
-            const suma = items.reduce((s, c) => s + c.total, 0);
-            return (
-              <div key={col.titulo} className="flex w-[78vw] shrink-0 snap-start flex-col gap-3 rounded-2xl bg-neutral-200/50 p-3 md:w-auto">
-                <div className="flex items-center justify-between px-1">
-                  <div className="flex items-center gap-2 font-semibold">
-                    <span className={cx('size-2.5 rounded-full', col.punto)} />
-                    {col.titulo}
-                    <span className="rounded-full bg-white px-2 text-xs text-neutral-500">{items.length}</span>
-                  </div>
-                </div>
-                <div className="px-1 text-xs text-neutral-500 tabular-nums">{pesos(suma)}</div>
-                {items.map((c) => (
-                  <TarjetaCot key={c.id} c={c} />
-                ))}
-                {items.length === 0 && <p className="py-6 text-center text-sm text-neutral-400">Vacío</p>}
-              </div>
-            );
-          })}
-        </div>
-      )}
+      {cuerpo}
     </div>
   );
 }
@@ -156,6 +194,7 @@ function Chip({ activo, onClick, children }: { activo: boolean; onClick: () => v
   return (
     <button
       onClick={onClick}
+      aria-pressed={activo}
       className={cx(
         'flex min-h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border px-3 text-sm whitespace-nowrap',
         activo ? 'border-tinta bg-tinta text-white' : 'border-neutral-300 bg-white text-neutral-700 hover:border-neutral-400',
@@ -166,65 +205,62 @@ function Chip({ activo, onClick, children }: { activo: boolean; onClick: () => v
   );
 }
 
+const nombreCliente = (c: FilaCot) => c.clienteEmpresa || c.clienteNombre;
+
 function TarjetaCot({ c }: { c: FilaCot }) {
   return (
-    <Link to={`/cotizaciones/${c.id}`} className="block rounded-xl border border-neutral-200 bg-white p-3 shadow-sm transition hover:border-acento/60 hover:shadow">
-      <div className="flex items-start justify-between gap-2">
-        <div className="min-w-0">
-          <div className="truncate font-semibold">{c.clienteEmpresa || c.clienteNombre}</div>
-          {c.clienteEmpresa && <div className="truncate text-xs text-neutral-500">{c.clienteNombre}</div>}
-        </div>
+    <Link to={`/cotizaciones/${c.id}`} className="block rounded-lg border border-neutral-200 bg-white p-3 transition hover:border-acento">
+      <div className="line-clamp-2 text-sm font-semibold leading-snug">{c.titulo || nombreCliente(c)}</div>
+      {c.titulo && c.titulo !== nombreCliente(c) ? (
+        <div className="truncate text-xs text-neutral-500">{nombreCliente(c)}</div>
+      ) : (
+        c.clienteEmpresa && <div className="truncate text-xs text-neutral-500">{c.clienteNombre}</div>
+      )}
+      <div className="mt-2 font-display text-lg font-bold tabular-nums">{pesos(c.total)}</div>
+      <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-neutral-500">
+        <span className="tabular-nums">{c.piezas} piezas</span>·<span className="whitespace-nowrap">{c.folio}</span>
         {c.origen === 'whatsapp' && (
-          <span title="Llegó por WhatsApp" className="grid size-6 shrink-0 place-items-center rounded-full bg-emerald-50 text-emerald-600">
-            <MessageCircle className="size-3.5" />
+          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-1.5 py-0.5 font-medium text-emerald-800">
+            <MessageCircle className="size-3" /> WhatsApp
           </span>
         )}
       </div>
-      <div className="mt-3 flex items-end justify-between gap-2">
-        <div className="font-display text-lg font-bold tabular-nums">{pesos(c.total)}</div>
-        <div className="text-right text-xs whitespace-nowrap text-neutral-500">
-          {c.piezas} pzas
-          <br />
-          {c.folio}
-        </div>
-      </div>
-      <div className="mt-2 flex items-center justify-between border-t border-neutral-100 pt-2 text-xs text-neutral-400">
+      <div className="mt-2 flex items-center justify-between gap-2 border-t border-neutral-100 pt-2 text-xs text-neutral-500">
         <span>{haceCuanto(c.actualizado)}</span>
-        {(c.estado === 'perdida' || c.estado === 'rechazada') && <EstadoEtiqueta estado={c.estado} />}
+        {c.estado === 'rechazada' && <EstadoEtiqueta estado={c.estado} />}
       </div>
     </Link>
   );
 }
 
 function Lista({ filas }: { filas: FilaCot[] }) {
-  const ir = useNavigate();
-  if (filas.length === 0) return <p className="py-12 text-center text-neutral-500">No hay cotizaciones con ese filtro.</p>;
   return (
     <>
-      <div className="hidden overflow-hidden rounded-2xl border border-neutral-200 bg-white shadow-sm md:block">
+      <div className="hidden overflow-hidden rounded-xl border border-neutral-200 bg-white md:block">
         <table className="w-full text-sm">
-          <thead className="bg-neutral-50 text-left text-xs tracking-wide text-neutral-500 uppercase">
+          <thead className="bg-neutral-50 text-left text-xs text-neutral-500">
             <tr>
               <th className="px-4 py-3 font-medium">Folio</th>
-              <th className="px-4 py-3 font-medium">Cliente</th>
+              <th className="px-4 py-3 font-medium">Cliente y evento</th>
               <th className="px-4 py-3 font-medium">Estado</th>
               <th className="px-4 py-3 text-right font-medium">Piezas</th>
               <th className="px-4 py-3 text-right font-medium">Total</th>
-              <th className="px-4 py-3 font-medium">Actualizada</th>
+              <th className="px-4 py-3 font-medium">Último cambio</th>
             </tr>
           </thead>
           <tbody>
             {filas.map((c) => (
-              <tr key={c.id} onClick={() => ir(`/cotizaciones/${c.id}`)} className="cursor-pointer border-t border-neutral-100 hover:bg-neutral-50">
-                <td className="px-4 py-3 font-medium">
-                  <span className="flex items-center gap-1.5">
+              // La fila completa es clic; el folio es un enlace real para quien usa teclado
+              <tr key={c.id} className="relative border-t border-neutral-100 hover:bg-neutral-50 has-[a:focus-visible]:bg-acento-claro">
+                <td className="px-4 py-3 font-medium whitespace-nowrap">
+                  <Link to={`/cotizaciones/${c.id}`} className="text-acento-texto outline-none after:absolute after:inset-0 hover:underline">
                     {c.folio}
-                    {c.origen === 'whatsapp' && <MessageCircle className="size-3.5 text-emerald-600" aria-label="WhatsApp" />}
-                  </span>
+                  </Link>
+                  {c.origen === 'whatsapp' && <MessageCircle className="ml-1.5 inline size-3.5 text-emerald-700" aria-label="Llegó por WhatsApp" />}
                 </td>
                 <td className="px-4 py-3">
-                  <div className="font-medium">{c.clienteEmpresa || c.clienteNombre}</div>
-                  {c.clienteEmpresa && <div className="text-xs text-neutral-500">{c.clienteNombre}</div>}
+                  <div className="font-medium">{nombreCliente(c)}</div>
+                  <div className="text-xs text-neutral-500">{[c.clienteEmpresa ? c.clienteNombre : '', c.titulo !== nombreCliente(c) ? c.titulo : ''].filter(Boolean).join(' · ')}</div>
                 </td>
                 <td className="px-4 py-3">
                   <EstadoEtiqueta estado={c.estado} />
@@ -240,17 +276,18 @@ function Lista({ filas }: { filas: FilaCot[] }) {
       <ul className="flex flex-col gap-2 md:hidden">
         {filas.map((c) => (
           <li key={c.id}>
-            <Link to={`/cotizaciones/${c.id}`} className="flex items-center gap-3 rounded-xl border border-neutral-200 bg-white p-3">
+            <Link to={`/cotizaciones/${c.id}`} className="flex items-center gap-3 rounded-xl border border-neutral-200 bg-white p-3 active:bg-neutral-50">
               <div className="min-w-0 flex-1">
-                <div className="truncate font-semibold">{c.clienteEmpresa || c.clienteNombre}</div>
-                <div className="text-xs text-neutral-500">
-                  {c.folio} · {haceCuanto(c.actualizado)}
+                <div className="truncate font-semibold">{nombreCliente(c)}</div>
+                <div className="truncate text-xs text-neutral-500">
+                  {c.folio} · {c.piezas} piezas · {haceCuanto(c.actualizado)}
+                </div>
+                <div className="mt-1.5 flex items-center gap-1.5">
+                  <EstadoEtiqueta estado={c.estado} />
+                  {c.origen === 'whatsapp' && <MessageCircle className="size-3.5 text-emerald-700" aria-label="Llegó por WhatsApp" />}
                 </div>
               </div>
-              <div className="text-right">
-                <div className="font-semibold tabular-nums">{pesos(c.total)}</div>
-                <EstadoEtiqueta estado={c.estado} />
-              </div>
+              <div className="font-semibold tabular-nums">{pesos(c.total)}</div>
             </Link>
           </li>
         ))}

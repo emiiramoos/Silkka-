@@ -5,7 +5,7 @@
 import { rmSync } from 'node:fs';
 import { abrirDB } from '../src/server/db.ts';
 import { crearUsuario } from '../src/server/auth.ts';
-import { aplicarAccion, crearCotizacion, agregarNota, type Usuario } from '../src/server/cotizaciones.ts';
+import { actualizarCotizacion, aplicarAccion, crearCotizacion, agregarNota, type Usuario } from '../src/server/cotizaciones.ts';
 import type { Contenido } from '../src/shared/tipos.ts';
 
 const ruta = process.env.DB_PATH || 'data/demo.db';
@@ -30,6 +30,7 @@ const ejemplos = [
           tecnicas: ['Sublimado', 'Bordado', 'DTF'],
           cantidad: 20,
           precioUnitario: 38500,
+          tallas: { CH: 4, M: 8, G: 6, XG: 2 },
         },
       ],
       cargos: [{ id: 'c1', nombre: 'Ponchado del escudo', monto: 45000 }],
@@ -77,5 +78,21 @@ for (const e of ejemplos) {
   const r = crearCotizacion(db, { cliente: e.cliente, titulo: e.cliente.empresaEvento, contenido: e.contenido, origen: 'origen' in e ? e.origen : 'manual', asignadoA: caro.id }, 'origen' in e ? null : caro);
   for (const p of e.pasos) aplicarAccion(db, r.id, p, 1, p === 'aprobar' ? dueno : caro);
 }
+ // Enviada al cliente y después modificada: el cliente conserva la versión 1 mientras el dueño revisa la 2
+const gym = {
+  cliente: { nombre: 'Daniel Ku', empresaEvento: 'Gimnasio Fuerza Caribe', telefono: '998 310 2288', correo: '' },
+  titulo: 'Gimnasio Fuerza Caribe',
+  contenido: c({ productos: [{ id: 'p1', nombre: 'Tank top sublimado', descripcion: 'Tank top dry-fit negro, logo sublimado al frente', tecnicas: ['Sublimado'], cantidad: 50, precioUnitario: 12000 }] }),
+};
+const g = crearCotizacion(db, { ...gym, asignadoA: caro.id }, caro);
+aplicarAccion(db, g.id, 'aprobar', 1, dueno);
+aplicarAccion(db, g.id, 'enviar', 1, caro);
+actualizarCotizacion(
+  db,
+  g.id,
+  { ...gym, contenido: c({ productos: [{ ...gym.contenido.productos[0]!, cantidad: 80, precioUnitario: 11000 }], notasCliente: 'Precio especial por volumen.' }), asignadoA: caro.id, version: 1 },
+  caro,
+);
+agregarNota(db, g.id, 'Daniel pidió subir a 80 piezas si le mejoramos el precio.', caro);
 agregarNota(db, 1, 'El cliente pidió que el azul sea igual al del uniforme del año pasado.', caro);
 console.log(`Datos de ejemplo listos en ${ruta}.\nEntra con dueno@silkka.mx / silkka2026 (dueño) o equipo@silkka.mx / silkka2026 (equipo).`);

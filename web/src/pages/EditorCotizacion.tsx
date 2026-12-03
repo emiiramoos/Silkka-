@@ -1,21 +1,30 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, Plus, Trash2, Save, AlertTriangle } from 'lucide-react';
+import { ArrowLeft, Plus, Trash2, Save, AlertTriangle, Check } from 'lucide-react';
 import { api } from '../api.ts';
 import { useYo } from '../main.tsx';
-import { aCentavos, calcularTotales, pesos } from '../../../src/shared/calculo.ts';
-import { Boton, Campo, Cargando, Tarjeta, claseInput, cx, useAviso } from '../components/ui.tsx';
+import { aCentavos, aTextoPesos, calcularTotales, pesos } from '../../../src/shared/calculo.ts';
+import { Boton, Campo, Cargando, ErrorCarga, Tarjeta, TituloPagina, claseInput, cx, useAviso } from '../components/ui.tsx';
 import type { Cot } from './DetalleCotizacion.tsx';
 
 const TECNICAS = ['Bordado', 'Sublimado', 'Serigrafía', 'DTF', 'Vinil textil', 'Grabado láser', 'Otro'];
 const CARGOS_RAPIDOS = ['Ponchado', 'Pantalla', 'Diseño', 'Urgencia', 'Envío'];
 const nuevoId = () => Math.random().toString(36).slice(2, 9);
 
-interface ProdForm { id: string; nombre: string; descripcion: string; tecnicas: string[]; precio: string; cantidad: string }
+interface ProdForm { id: string; nombre: string; descripcion: string; tecnicas: string[]; precio: string; cantidad: string; tallas?: Record<string, number> }
 interface CargoForm { id: string; nombre: string; monto: string }
 
 const prodVacio = (): ProdForm => ({ id: nuevoId(), nombre: '', descripcion: '', tecnicas: [], precio: '', cantidad: '' });
-const aPesosTexto = (c: number) => (c ? String(c / 100) : '');
+const aPesosTexto = (c: number) => (c ? aTextoPesos(c) : '');
+const MSJ_PRECIO = 'Escribe un importe como 230 o 230.50';
+
+/** Porcentaje 0–100 con máximo 2 decimales; null si no es válido. Vacío = 0. */
+function leerPct(v: string): number | null {
+  if (!v.trim()) return 0;
+  if (!/^\d{1,3}(\.\d{1,2})?$/.test(v.trim())) return null;
+  const n = Number(v);
+  return n <= 100 ? n : null;
+}
 
 export function EditorCotizacion() {
   const { id } = useParams();
@@ -24,38 +33,56 @@ export function EditorCotizacion() {
   const yo = useYo();
   const avisar = useAviso();
   const [listo, setListo] = useState(!editando);
+  const [errorCarga, setErrorCarga] = useState('');
+  const [intento, setIntento] = useState(0);
   const [estadoPrevio, setEstadoPrevio] = useState<string>('borrador');
   const [version, setVersion] = useState(0);
   const [guardando, setGuardando] = useState(false);
+  const [intentado, setIntentado] = useState(false);
   const [usuarios, setUsuarios] = useState<{ id: number; nombre: string; activo: number }[]>([]);
 
   const [cliente, setCliente] = useState({ nombre: '', empresaEvento: '', telefono: '', correo: '' });
   const [productos, setProductos] = useState<ProdForm[]>([prodVacio()]);
   const [cargos, setCargos] = useState<CargoForm[]>([]);
   const [descuento, setDescuento] = useState('');
+  // Se conserva el anticipo guardado (la automatización puede mandar otro distinto de 50 %)
+  const [anticipo, setAnticipo] = useState('50');
   const [entrega, setEntrega] = useState('10 a 15 días hábiles');
   const [notas, setNotas] = useState('');
   const [asignado, setAsignado] = useState<number | null>(yo.id);
 
   useEffect(() => {
-    api('/usuarios').then(setUsuarios);
+    let vigente = true;
+    api('/usuarios').then((u) => vigente && setUsuarios(u)).catch(() => {});
     if (!id) return;
-    api<Cot>(`/cotizaciones/${id}`).then((c) => {
-      setCliente({ nombre: c.cliente.nombre, empresaEvento: c.cliente.empresaEvento, telefono: c.cliente.telefono, correo: c.cliente.correo });
-      setProductos(
-        c.contenido.productos.map((p) => ({ id: p.id, nombre: p.nombre, descripcion: p.descripcion, tecnicas: p.tecnicas, precio: aPesosTexto(p.precioUnitario), cantidad: String(p.cantidad) })),
-      );
-      setCargos(c.contenido.cargos.map((x) => ({ id: x.id, nombre: x.nombre, monto: aPesosTexto(x.monto) })));
-      setDescuento(c.contenido.descuentoPct ? String(c.contenido.descuentoPct) : '');
-      setEntrega(c.contenido.entrega);
-      setNotas(c.contenido.notasCliente);
-      setAsignado(c.asignadoA);
-      setEstadoPrevio(c.estado);
-      setVersion(c.version);
-      setListo(true);
-    });
-  }, [id]);
+    setErrorCarga('');
+    api<Cot>(`/cotizaciones/${id}`)
+      .then((c) => {
+        if (!vigente) return;
+        setCliente({ nombre: c.cliente.nombre, empresaEvento: c.cliente.empresaEvento, telefono: c.cliente.telefono, correo: c.cliente.correo });
+        setProductos(
+          c.contenido.productos.map((p) => ({
+            id: p.id, nombre: p.nombre, descripcion: p.descripcion, tecnicas: p.tecnicas, precio: aPesosTexto(p.precioUnitario), cantidad: String(p.cantidad), tallas: p.tallas,
+          })),
+        );
+        setCargos(c.contenido.cargos.map((x) => ({ id: x.id, nombre: x.nombre, monto: aPesosTexto(x.monto) })));
+        setDescuento(c.contenido.descuentoPct ? String(c.contenido.descuentoPct) : '');
+        setAnticipo(String(c.contenido.anticipoPct));
+        setEntrega(c.contenido.entrega);
+        setNotas(c.contenido.notasCliente);
+        setAsignado(c.asignadoA);
+        setEstadoPrevio(c.estado);
+        setVersion(c.version);
+        setListo(true);
+      })
+      .catch((e: Error) => vigente && setErrorCarga(e.message === 'Failed to fetch' ? 'No hay conexión con el servidor.' : e.message));
+    return () => {
+      vigente = false;
+    };
+  }, [id, intento]);
 
+  const descuentoPct = leerPct(descuento);
+  const anticipoPct = leerPct(anticipo);
   const contenido = useMemo(
     () => ({
       productos: productos.map((p) => ({
@@ -64,34 +91,65 @@ export function EditorCotizacion() {
         descripcion: p.descripcion.trim(),
         tecnicas: p.tecnicas,
         cantidad: Math.max(0, Math.floor(Number(p.cantidad) || 0)),
-        precioUnitario: aCentavos(p.precio),
+        precioUnitario: aCentavos(p.precio) ?? 0,
+        ...(p.tallas ? { tallas: p.tallas } : {}),
       })),
-      cargos: cargos.filter((x) => x.nombre.trim() || x.monto).map((x) => ({ id: x.id, nombre: x.nombre.trim(), monto: aCentavos(x.monto) })),
-      descuentoPct: Math.min(100, Math.max(0, Number(descuento) || 0)),
-      anticipoPct: 50,
+      cargos: cargos.filter((x) => x.nombre.trim() || x.monto).map((x) => ({ id: x.id, nombre: x.nombre.trim(), monto: aCentavos(x.monto) ?? 0 })),
+      descuentoPct: descuentoPct ?? 0,
+      anticipoPct: anticipoPct ?? 50,
       entrega: entrega.trim(),
       notasCliente: notas.trim(),
     }),
-    [productos, cargos, descuento, entrega, notas],
+    [productos, cargos, descuentoPct, anticipoPct, entrega, notas],
   );
   const tot = calcularTotales(contenido);
 
-  const faltantes = [
-    !cliente.nombre.trim() && 'el nombre del cliente',
-    contenido.productos.some((p) => !p.nombre) && 'el nombre de cada producto',
-    contenido.productos.some((p) => p.cantidad < 1) && 'la cantidad de cada producto',
-    contenido.productos.some((p) => p.precioUnitario <= 0) && 'el precio de cada producto',
-    contenido.cargos.some((x) => !x.nombre || x.monto <= 0) && 'nombre y monto de cada cargo',
-  ].filter(Boolean) as string[];
+  // Errores por campo (se muestran después del primer intento de guardar)
+  const sumaTallas = (p: ProdForm) => Object.values(p.tallas ?? {}).reduce((s, n) => s + n, 0);
+  const err = {
+    cliente: !cliente.nombre.trim() ? 'Escribe el nombre del cliente' : '',
+    productos: productos.map((p) => ({
+      nombre: !p.nombre.trim() ? 'Escribe el nombre del producto' : '',
+      precio: !p.precio.trim() ? 'Escribe el precio por pieza' : aCentavos(p.precio) === null ? MSJ_PRECIO : aCentavos(p.precio) === 0 ? 'El precio debe ser mayor a $0' : '',
+      cantidad: !(Number(p.cantidad) >= 1) ? 'Mínimo 1 pieza' : '',
+      tallas: sumaTallas(p) > 0 && sumaTallas(p) !== Number(p.cantidad) ? `Las tallas suman ${sumaTallas(p)} piezas, pero cobras ${Number(p.cantidad) || 0}` : '',
+    })),
+    cargos: cargos.map((x) =>
+      !x.nombre.trim() && !x.monto
+        ? { nombre: '', monto: '' }
+        : {
+            nombre: !x.nombre.trim() ? 'Escribe el concepto' : '',
+            monto: !x.monto.trim() ? 'Escribe el monto' : aCentavos(x.monto) === null ? MSJ_PRECIO : aCentavos(x.monto) === 0 ? 'Debe ser mayor a $0' : '',
+          },
+    ),
+    descuento: descuentoPct === null ? 'Un número de 0 a 100, máximo 2 decimales' : '',
+    anticipo: anticipoPct === null ? 'Un número de 0 a 100, máximo 2 decimales' : '',
+  };
+  const hayErrores =
+    !!err.cliente ||
+    err.productos.some((e) => e.nombre || e.precio || e.cantidad || e.tallas) ||
+    err.cargos.some((e) => e.nombre || e.monto) ||
+    !!err.descuento ||
+    !!err.anticipo;
+  const ver = (e: string) => (intentado ? e : '');
 
   const guardar = async () => {
-    if (faltantes.length) return avisar('Falta: ' + faltantes.join(', '), 'error');
+    if (hayErrores) {
+      setIntentado(true);
+      // Lleva a la persona al primer campo con problema
+      requestAnimationFrame(() => {
+        const el = document.querySelector<HTMLElement>('[aria-invalid="true"]');
+        el?.focus();
+        el?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      });
+      return avisar('Revisa los campos marcados en rojo.', 'error');
+    }
     setGuardando(true);
     try {
       const body = { cliente, titulo: cliente.empresaEvento, contenido, asignadoA: asignado };
       if (editando) {
         await api(`/cotizaciones/${id}`, { metodo: 'PUT', body: { ...body, version } });
-        avisar('Cambios guardados');
+        avisar('Cambios guardados. Regresó a "Por revisar".');
         ir(`/cotizaciones/${id}`);
       } else {
         const r = await api<{ id: number; folio: string }>('/cotizaciones', { body });
@@ -105,30 +163,37 @@ export function EditorCotizacion() {
     }
   };
 
+  if (errorCarga) return <ErrorCarga texto={errorCarga} reintentar={() => setIntento((n) => n + 1)} />;
   if (!listo) return <Cargando />;
   const setP = (i: number, cambio: Partial<ProdForm>) => setProductos((ps) => ps.map((p, n) => (n === i ? { ...p, ...cambio } : p)));
   const setC = (i: number, cambio: Partial<CargoForm>) => setCargos((cs) => cs.map((x, n) => (n === i ? { ...x, ...cambio } : x)));
+  const textoBoton = editando ? 'Guardar cambios' : 'Crear cotización';
 
   return (
-    <div className="flex flex-col gap-5">
-      <Link to={editando ? `/cotizaciones/${id}` : '/cotizaciones'} className="flex w-fit items-center gap-1 text-sm text-neutral-500 hover:text-neutral-900">
+    <div className="flex flex-col gap-4 pb-24 md:gap-5 lg:pb-0">
+      <Link to={editando ? `/cotizaciones/${id}` : '/cotizaciones'} className="flex w-fit items-center gap-1 text-sm text-neutral-600 hover:text-neutral-900">
         <ArrowLeft className="size-4" /> {editando ? 'Volver sin guardar' : 'Cotizaciones'}
       </Link>
-      <h1 className="font-display text-3xl font-bold">{editando ? 'Editar cotización' : 'Nueva cotización'}</h1>
+      <TituloPagina sub={editando ? undefined : 'Llena los 4 pasos. Al final la revisa el dueño antes de mandarla al cliente.'}>
+        {editando ? 'Editar cotización' : 'Nueva cotización'}
+      </TituloPagina>
 
       {editando && estadoPrevio !== 'borrador' && (
-        <div className="flex items-start gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+        <div className="flex items-start gap-3 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
           <AlertTriangle className="mt-0.5 size-5 shrink-0" />
-          Al guardar, esta cotización regresa a <b>&nbsp;Por revisar&nbsp;</b> y el dueño tendrá que aprobarla otra vez.
+          <span>
+            Al guardar, esta cotización regresa a <b>Por revisar</b> y el dueño tendrá que aprobarla otra vez.
+            {estadoPrevio === 'enviada' && ' El cliente conserva la versión que ya recibió hasta que le mandes la nueva.'}
+          </span>
         </div>
       )}
 
       <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_340px]">
-        <div className="flex flex-col gap-5">
+        <div className="flex min-w-0 flex-col gap-5">
           <Tarjeta titulo="1. Cliente">
             <div className="grid gap-4 sm:grid-cols-2">
-              <Campo etiqueta="Nombre *">
-                <input className={claseInput} value={cliente.nombre} onChange={(e) => setCliente({ ...cliente, nombre: e.target.value })} placeholder="Ej. Andrea Pech" />
+              <Campo etiqueta="Nombre *" error={ver(err.cliente)}>
+                <input className={claseInput} aria-invalid={!!ver(err.cliente)} value={cliente.nombre} onChange={(e) => setCliente({ ...cliente, nombre: e.target.value })} placeholder="Ej. Andrea Pech" />
               </Campo>
               <Campo etiqueta="Empresa o evento">
                 <input className={claseInput} value={cliente.empresaEvento} onChange={(e) => setCliente({ ...cliente, empresaEvento: e.target.value })} placeholder="Ej. Liga Cancún de Fútbol" />
@@ -144,106 +209,138 @@ export function EditorCotizacion() {
 
           <Tarjeta titulo="2. Productos">
             <div className="flex flex-col gap-4">
-              {productos.map((p, i) => (
-                <div key={p.id} className="rounded-xl border border-neutral-200 p-4">
-                  <div className="mb-3 flex items-center justify-between">
-                    <span className="text-sm font-semibold text-neutral-500">Producto {i + 1}</span>
-                    {productos.length > 1 && (
-                      <button onClick={() => setProductos((ps) => ps.filter((_, n) => n !== i))} className="grid size-9 cursor-pointer place-items-center rounded-lg text-neutral-400 hover:bg-red-50 hover:text-red-600" aria-label="Quitar producto">
-                        <Trash2 className="size-4" />
-                      </button>
-                    )}
-                  </div>
-                  <div className="grid gap-4">
-                    <Campo etiqueta="Nombre del producto *">
-                      <input className={claseInput} value={p.nombre} onChange={(e) => setP(i, { nombre: e.target.value })} placeholder="Ej. Jersey cuello V full print" />
-                    </Campo>
-                    <Campo etiqueta="Descripción" ayuda="Tela, corte, colores, tallas y dónde va cada técnica.">
-                      <textarea className={cx(claseInput, 'min-h-20')} value={p.descripcion} onChange={(e) => setP(i, { descripcion: e.target.value })} placeholder="Ej. Dry-fit azul marino con mangas blancas. Escudo bordado en pecho izquierdo (8 cm)…" />
-                    </Campo>
-                    <div>
-                      <span className="text-sm font-medium text-neutral-700">Técnicas</span>
-                      <div className="mt-2 flex flex-wrap gap-2">
-                        {TECNICAS.map((t) => {
-                          const on = p.tecnicas.includes(t);
-                          return (
-                            <button
-                              key={t}
-                              type="button"
-                              onClick={() => setP(i, { tecnicas: on ? p.tecnicas.filter((x) => x !== t) : [...p.tecnicas, t] })}
-                              className={cx('min-h-9 cursor-pointer rounded-full border px-3 text-sm', on ? 'border-acento bg-acento text-white' : 'border-neutral-300 bg-white text-neutral-700 hover:border-neutral-400')}
-                            >
-                              {t}
-                            </button>
-                          );
-                        })}
-                      </div>
+              {productos.map((p, i) => {
+                const e = err.productos[i]!;
+                const precio = aCentavos(p.precio) ?? 0;
+                return (
+                  <div key={p.id} className="rounded-xl border border-neutral-200 p-3 md:p-4">
+                    <div className="mb-2 flex items-center justify-between">
+                      <span className="text-sm font-semibold text-neutral-600">Producto {i + 1}</span>
+                      {productos.length > 1 && (
+                        <button onClick={() => setProductos((ps) => ps.filter((_, n) => n !== i))} className="flex min-h-9 cursor-pointer items-center gap-1 rounded-lg px-2 text-sm text-neutral-500 hover:bg-red-50 hover:text-red-700">
+                          <Trash2 className="size-4" /> Quitar
+                        </button>
+                      )}
                     </div>
-                    <div className="grid grid-cols-2 gap-4 sm:grid-cols-3">
-                      <Campo etiqueta="Precio por pieza *" ayuda="Sin IVA">
-                        <div className="relative">
-                          <span className="absolute top-1/2 left-3 -translate-y-1/2 text-neutral-400">$</span>
-                          <input className={cx(claseInput, 'pl-7')} inputMode="decimal" value={p.precio} onChange={(e) => setP(i, { precio: e.target.value })} placeholder="0" />
+                    <div className="grid gap-4">
+                      <Campo etiqueta="Nombre del producto *" error={ver(e.nombre)}>
+                        <input className={claseInput} aria-invalid={!!ver(e.nombre)} value={p.nombre} onChange={(ev) => setP(i, { nombre: ev.target.value })} placeholder="Ej. Jersey cuello V full print" />
+                      </Campo>
+                      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+                        <Campo etiqueta="Precio por pieza *" ayuda="Sin IVA" error={ver(e.precio)}>
+                          <div className="relative">
+                            <span className="absolute top-1/2 left-3 -translate-y-1/2 text-neutral-400">$</span>
+                            <input className={cx(claseInput, 'pl-7')} aria-invalid={!!ver(e.precio)} inputMode="decimal" value={p.precio} onChange={(ev) => setP(i, { precio: ev.target.value })} placeholder="0.00" />
+                          </div>
+                        </Campo>
+                        <Campo etiqueta="Piezas *" error={ver(e.cantidad)}>
+                          <input className={claseInput} aria-invalid={!!ver(e.cantidad)} inputMode="numeric" value={p.cantidad} onChange={(ev) => setP(i, { cantidad: ev.target.value.replace(/\D/g, '') })} placeholder="0" />
+                        </Campo>
+                        <div className="col-span-2 flex items-center justify-between rounded-xl bg-neutral-50 px-3 py-2 sm:col-span-1 sm:flex-col sm:items-start sm:justify-center">
+                          <span className="text-xs text-neutral-500">Importe</span>
+                          <span className="font-semibold tabular-nums">{pesos(precio * (Number(p.cantidad) || 0))}</span>
                         </div>
-                      </Campo>
-                      <Campo etiqueta="Piezas *">
-                        <input className={claseInput} inputMode="numeric" value={p.cantidad} onChange={(e) => setP(i, { cantidad: e.target.value.replace(/\D/g, '') })} placeholder="0" />
-                      </Campo>
-                      <div className="col-span-2 flex flex-col justify-center rounded-xl bg-neutral-50 px-3 sm:col-span-1">
-                        <span className="text-xs text-neutral-500">Importe</span>
-                        <span className="font-semibold tabular-nums">{pesos(aCentavos(p.precio) * (Number(p.cantidad) || 0))}</span>
                       </div>
+                      {p.tallas && sumaTallas(p) > 0 && (
+                        <div className={cx('rounded-lg px-3 py-2 text-sm', e.tallas ? 'bg-red-50 text-red-800' : 'bg-neutral-50 text-neutral-600')}>
+                          <span className="font-medium">Tallas:</span> {Object.entries(p.tallas).filter(([, n]) => n).map(([k, n]) => `${k} ${n}`).join(' · ')}
+                          {e.tallas && (
+                            <div className="mt-1 flex flex-wrap items-center gap-2">
+                              <span aria-invalid={!!ver(e.tallas)} tabIndex={-1} className="font-medium">{e.tallas}.</span>
+                              <button type="button" onClick={() => setP(i, { tallas: undefined })} className="cursor-pointer font-medium underline">
+                                Quitar el desglose de tallas
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      )}
+                      <div>
+                        <span className="text-sm font-medium text-neutral-700" id={`tec-${p.id}`}>Técnicas</span>
+                        <div className="mt-1.5 flex flex-wrap gap-2" role="group" aria-labelledby={`tec-${p.id}`}>
+                          {TECNICAS.map((t) => {
+                            const on = p.tecnicas.includes(t);
+                            return (
+                              <button
+                                key={t}
+                                type="button"
+                                aria-pressed={on}
+                                onClick={() => setP(i, { tecnicas: on ? p.tecnicas.filter((x) => x !== t) : [...p.tecnicas, t] })}
+                                className={cx(
+                                  'flex min-h-11 cursor-pointer items-center gap-1 rounded-full border px-3.5 text-sm',
+                                  on ? 'border-acento bg-acento-claro font-medium text-acento-texto' : 'border-neutral-300 bg-white text-neutral-700 hover:border-neutral-400',
+                                )}
+                              >
+                                {on && <Check className="size-3.5" />}
+                                {t}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                      <Campo etiqueta="Descripción" ayuda="Tela, corte, colores, tallas y dónde va cada técnica.">
+                        <textarea className={cx(claseInput, 'min-h-20')} value={p.descripcion} onChange={(ev) => setP(i, { descripcion: ev.target.value })} placeholder="Ej. Dry-fit azul marino con mangas blancas. Escudo bordado en pecho izquierdo (8 cm)…" />
+                      </Campo>
                     </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
               <Boton onClick={() => setProductos((ps) => [...ps, prodVacio()])} icono={<Plus className="size-4" />} className="w-full border-dashed">
                 Agregar otro producto
               </Boton>
             </div>
           </Tarjeta>
 
-          <Tarjeta titulo="3. Cargos únicos">
-            <p className="mb-3 text-sm text-neutral-500">Se cobran una sola vez por pedido (no por pieza) y no llevan descuento.</p>
-            <div className="mb-4 flex flex-wrap gap-2">
+          <Tarjeta titulo="3. Cargos por pedido">
+            <p className="-mt-1 mb-3 text-sm text-neutral-500">Se cobran una sola vez (no por pieza) y no llevan descuento. Ej. ponchado del bordado.</p>
+            <div className="mb-3 flex flex-wrap gap-2">
               {CARGOS_RAPIDOS.filter((n) => !cargos.some((x) => x.nombre === n)).map((n) => (
-                <button key={n} onClick={() => setCargos((cs) => [...cs, { id: nuevoId(), nombre: n, monto: '' }])} className="flex min-h-9 cursor-pointer items-center gap-1 rounded-full border border-dashed border-neutral-300 px-3 text-sm text-neutral-600 hover:border-acento hover:text-acento">
+                <button key={n} onClick={() => setCargos((cs) => [...cs, { id: nuevoId(), nombre: n, monto: '' }])} className="flex min-h-10 cursor-pointer items-center gap-1 rounded-full border border-dashed border-neutral-300 px-3 text-sm text-neutral-700 hover:border-acento hover:text-acento-texto">
                   <Plus className="size-3.5" /> {n}
                 </button>
               ))}
-              <button onClick={() => setCargos((cs) => [...cs, { id: nuevoId(), nombre: '', monto: '' }])} className="flex min-h-9 cursor-pointer items-center gap-1 rounded-full border border-dashed border-neutral-300 px-3 text-sm text-neutral-600 hover:border-acento hover:text-acento">
+              <button onClick={() => setCargos((cs) => [...cs, { id: nuevoId(), nombre: '', monto: '' }])} className="flex min-h-10 cursor-pointer items-center gap-1 rounded-full border border-dashed border-neutral-300 px-3 text-sm text-neutral-700 hover:border-acento hover:text-acento-texto">
                 <Plus className="size-3.5" /> Otro
               </button>
             </div>
             {cargos.length > 0 && (
-              <div className="flex flex-col gap-2">
-                {cargos.map((x, i) => (
-                  <div key={x.id} className="flex items-center gap-2">
-                    <input className={cx(claseInput, 'flex-1')} value={x.nombre} onChange={(e) => setC(i, { nombre: e.target.value })} placeholder="Concepto" aria-label="Concepto del cargo" />
-                    <div className="relative w-32">
-                      <span className="absolute top-1/2 left-3 -translate-y-1/2 text-neutral-400">$</span>
-                      <input className={cx(claseInput, 'pl-7')} inputMode="decimal" value={x.monto} onChange={(e) => setC(i, { monto: e.target.value })} placeholder="0" aria-label="Monto" />
+              <div className="flex flex-col gap-3">
+                {cargos.map((x, i) => {
+                  const e = err.cargos[i]!;
+                  return (
+                    <div key={x.id} className="flex items-start gap-2">
+                      <Campo etiqueta="Concepto" error={ver(e.nombre)} className="flex-1">
+                        <input className={claseInput} aria-invalid={!!ver(e.nombre)} value={x.nombre} onChange={(ev) => setC(i, { nombre: ev.target.value })} placeholder="Ej. Ponchado" />
+                      </Campo>
+                      <Campo etiqueta="Monto" error={ver(e.monto)} className="w-36">
+                        <div className="relative">
+                          <span className="absolute top-1/2 left-3 -translate-y-1/2 text-neutral-400">$</span>
+                          <input className={cx(claseInput, 'pl-7')} aria-invalid={!!ver(e.monto)} inputMode="decimal" value={x.monto} onChange={(ev) => setC(i, { monto: ev.target.value })} placeholder="0.00" />
+                        </div>
+                      </Campo>
+                      <button onClick={() => setCargos((cs) => cs.filter((_, n) => n !== i))} className="mt-6 grid size-11 shrink-0 cursor-pointer place-items-center rounded-lg text-neutral-500 hover:bg-red-50 hover:text-red-700" aria-label={`Quitar ${x.nombre || 'cargo'}`}>
+                        <Trash2 className="size-4" />
+                      </button>
                     </div>
-                    <button onClick={() => setCargos((cs) => cs.filter((_, n) => n !== i))} className="grid size-10 shrink-0 cursor-pointer place-items-center rounded-lg text-neutral-400 hover:bg-red-50 hover:text-red-600" aria-label="Quitar cargo">
-                      <Trash2 className="size-4" />
-                    </button>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </Tarjeta>
 
           <Tarjeta titulo="4. Condiciones">
             <div className="grid gap-4 sm:grid-cols-2">
-              <Campo etiqueta="Descuento (%)" ayuda="Solo aplica a los productos.">
-                <input className={claseInput} inputMode="decimal" value={descuento} onChange={(e) => setDescuento(e.target.value)} placeholder="0" />
+              <Campo etiqueta="Descuento (%)" ayuda="Solo aplica a los productos." error={ver(err.descuento)}>
+                <input className={claseInput} aria-invalid={!!ver(err.descuento)} inputMode="decimal" value={descuento} onChange={(e) => setDescuento(e.target.value)} placeholder="0" />
+              </Campo>
+              <Campo etiqueta="Anticipo (%)" ayuda="Lo que se paga para iniciar." error={ver(err.anticipo)}>
+                <input className={claseInput} aria-invalid={!!ver(err.anticipo)} inputMode="decimal" value={anticipo} onChange={(e) => setAnticipo(e.target.value)} placeholder="50" />
               </Campo>
               <Campo etiqueta="Tiempo de entrega">
                 <input className={claseInput} value={entrega} onChange={(e) => setEntrega(e.target.value)} />
               </Campo>
-              <Campo etiqueta="Atiende" className="sm:col-span-2">
+              <Campo etiqueta="Atiende" ayuda="Sale en la hoja como contacto.">
                 <select className={claseInput} value={asignado ?? ''} onChange={(e) => setAsignado(e.target.value ? Number(e.target.value) : null)}>
-                  <option value="">Nadie</option>
+                  <option value="">Sin asignar</option>
                   {usuarios.filter((u) => u.activo).map((u) => (
                     <option key={u.id} value={u.id}>
                       {u.nombre}
@@ -258,32 +355,40 @@ export function EditorCotizacion() {
           </Tarjeta>
         </div>
 
-        <div className="lg:sticky lg:top-6 lg:self-start">
+        <div className="hidden lg:sticky lg:top-6 lg:block lg:self-start">
           <Tarjeta titulo="Total">
             <dl className="flex flex-col gap-1.5 text-sm">
               <div className="flex justify-between"><dt className="text-neutral-500">Piezas</dt><dd className="tabular-nums">{tot.piezas}</dd></div>
               <div className="flex justify-between"><dt className="text-neutral-500">Productos</dt><dd className="tabular-nums">{pesos(tot.subtotalProductos)}</dd></div>
-              {tot.descuento > 0 && <div className="flex justify-between text-emerald-700"><dt>Descuento {contenido.descuentoPct}%</dt><dd className="tabular-nums">−{pesos(tot.descuento)}</dd></div>}
-              {tot.totalCargos > 0 && <div className="flex justify-between"><dt className="text-neutral-500">Cargos únicos</dt><dd className="tabular-nums">{pesos(tot.totalCargos)}</dd></div>}
+              {tot.descuento > 0 && <div className="flex justify-between text-emerald-800"><dt>Descuento {contenido.descuentoPct}%</dt><dd className="tabular-nums">−{pesos(tot.descuento)}</dd></div>}
+              {tot.totalCargos > 0 && <div className="flex justify-between"><dt className="text-neutral-500">Cargos por pedido</dt><dd className="tabular-nums">{pesos(tot.totalCargos)}</dd></div>}
               <div className="flex justify-between"><dt className="text-neutral-500">IVA 16%</dt><dd className="tabular-nums">{pesos(tot.iva)}</dd></div>
             </dl>
             <div className="mt-3 flex items-baseline justify-between rounded-xl bg-tinta px-4 py-3 text-white">
               <span className="text-sm">Total</span>
               <span className="font-display text-2xl font-bold tabular-nums">{pesos(tot.total)}</span>
             </div>
-            <div className="mt-2 flex justify-between px-1 text-sm text-neutral-500">
-              <span>Anticipo 50%</span>
+            <div className="mt-2 flex justify-between px-1 text-sm text-neutral-600">
+              <span>Anticipo {contenido.anticipoPct}%</span>
               <span className="tabular-nums">{pesos(tot.anticipo)}</span>
             </div>
-            {faltantes.length > 0 && (
-              <p className="mt-4 rounded-xl bg-neutral-50 px-3 py-2 text-xs text-neutral-500">Falta: {faltantes.join(', ')}.</p>
-            )}
             <Boton variante="primario" grande className="mt-4 w-full" icono={<Save className="size-4" />} cargando={guardando} onClick={guardar}>
-              {editando ? 'Guardar cambios' : 'Crear cotización'}
+              {textoBoton}
             </Boton>
-            {!editando && <p className="mt-2 text-center text-xs text-neutral-400">Se guarda como "Por revisar" hasta que el dueño la apruebe.</p>}
+            {!editando && <p className="mt-2 text-center text-xs text-neutral-500">Se guarda como "Por revisar" hasta que el dueño la apruebe.</p>}
           </Tarjeta>
         </div>
+      </div>
+
+      {/* Celular: total y guardar siempre a la mano */}
+      <div className="fixed inset-x-0 bottom-[calc(var(--alto-barra)+env(safe-area-inset-bottom))] z-20 flex items-center gap-3 border-t border-neutral-200 bg-white/95 px-4 py-2.5 backdrop-blur lg:hidden">
+        <div className="min-w-0 flex-1">
+          <div className="text-xs text-neutral-500">Total con IVA · {tot.piezas} piezas</div>
+          <div className="font-display text-xl leading-tight font-bold tabular-nums">{pesos(tot.total)}</div>
+        </div>
+        <Boton variante="primario" grande icono={<Save className="size-4" />} cargando={guardando} onClick={guardar}>
+          {editando ? 'Guardar' : 'Crear'}
+        </Boton>
       </div>
     </div>
   );

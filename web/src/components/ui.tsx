@@ -1,15 +1,17 @@
-import { createContext, useCallback, useContext, useState, type ButtonHTMLAttributes, type ReactNode } from 'react';
-import { CheckCircle2, AlertCircle, Loader2 } from 'lucide-react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react';
+import { CheckCircle2, AlertCircle, Loader2, RotateCw } from 'lucide-react';
+import { api } from '../api.ts';
 import { ESTADO_INFO, type Estado } from '../../../src/shared/tipos.ts';
 
 export const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(' ');
 
 type Variante = 'primario' | 'secundario' | 'peligro' | 'exito' | 'fantasma' | 'oscuro';
 const VAR: Record<Variante, string> = {
-  primario: 'bg-acento text-white hover:bg-acento-oscuro border-acento',
+  // Texto oscuro sobre el azul de marca: blanco sobre #00a3ff no se lee bien (2.7:1)
+  primario: 'bg-acento text-tinta hover:bg-[#25b1ff] border-acento font-semibold',
   secundario: 'bg-white text-neutral-900 border-neutral-300 hover:bg-neutral-50',
-  peligro: 'bg-white text-red-600 border-red-200 hover:bg-red-50',
-  exito: 'bg-emerald-600 text-white border-emerald-600 hover:bg-emerald-700',
+  peligro: 'bg-white text-red-700 border-red-200 hover:bg-red-50',
+  exito: 'bg-emerald-700 text-white border-emerald-700 hover:bg-emerald-800',
   fantasma: 'bg-transparent border-transparent text-neutral-600 hover:bg-neutral-200/60',
   oscuro: 'bg-tinta text-white border-tinta hover:bg-neutral-800',
 };
@@ -42,17 +44,22 @@ export function Boton({
 
 export function Campo({ etiqueta, ayuda, error, children, className }: { etiqueta: string; ayuda?: string; error?: string; children: ReactNode; className?: string }) {
   return (
-    <label className={cx('block', className)}>
+    <label className={cx('block', className)} data-error={error ? '' : undefined}>
       <span className="text-sm font-medium text-neutral-700">{etiqueta}</span>
       <div className="mt-1">{children}</div>
       {ayuda && !error && <span className="mt-1 block text-xs text-neutral-500">{ayuda}</span>}
-      {error && <span className="mt-1 block text-xs text-red-600">{error}</span>}
+      {error && (
+        <span className="mt-1 flex items-center gap-1 text-xs font-medium text-red-700" role="alert">
+          <AlertCircle className="size-3.5 shrink-0" />
+          {error}
+        </span>
+      )}
     </label>
   );
 }
 
 export const claseInput =
-  'w-full min-h-11 rounded-xl border border-neutral-300 bg-white px-3 py-2 text-[16px] outline-none focus:border-acento focus:ring-2 focus:ring-acento/20 placeholder:text-neutral-400';
+  'w-full min-h-11 rounded-xl border border-neutral-300 bg-white px-3 py-2 text-[16px] outline-none focus:border-acento focus:ring-2 focus:ring-acento/20 placeholder:text-neutral-400 aria-[invalid=true]:border-red-400 aria-[invalid=true]:ring-red-100';
 
 const COLOR_ESTADO: Record<Estado, string> = {
   borrador: 'bg-amber-100 text-amber-800 ring-amber-200',
@@ -85,10 +92,10 @@ export function EstadoEtiqueta({ estado, grande }: { estado: Estado; grande?: bo
 
 export function Tarjeta({ titulo, accion, children, className }: { titulo?: ReactNode; accion?: ReactNode; children: ReactNode; className?: string }) {
   return (
-    <section className={cx('rounded-2xl border border-neutral-200 bg-white p-5 shadow-sm', className)}>
+    <section className={cx('rounded-xl border border-neutral-200 bg-white p-4 md:p-5', className)}>
       {(titulo || accion) && (
-        <div className="mb-4 flex items-center justify-between gap-3">
-          {titulo && <h2 className="text-lg font-semibold">{titulo}</h2>}
+        <div className="mb-3 flex items-center justify-between gap-3">
+          {titulo && <h2 className="font-sans text-base font-semibold">{titulo}</h2>}
           {accion}
         </div>
       )}
@@ -96,6 +103,22 @@ export function Tarjeta({ titulo, accion, children, className }: { titulo?: Reac
     </section>
   );
 }
+
+/** Título de página: Saira, mismo tamaño en todas las pantallas. */
+export function TituloPagina({ children, sub, accion }: { children: ReactNode; sub?: ReactNode; accion?: ReactNode }) {
+  return (
+    <div className="flex flex-wrap items-end justify-between gap-3">
+      <div className="min-w-0">
+        <h1 className="font-display text-[28px] leading-tight font-bold md:text-[32px]">{children}</h1>
+        {sub && <p className="mt-0.5 text-sm text-neutral-500">{sub}</p>}
+      </div>
+      {accion}
+    </div>
+  );
+}
+
+/** Enlace de texto en el azul legible. */
+export const claseEnlace = 'font-medium text-acento-texto hover:underline underline-offset-2';
 
 export function Cargando({ texto = 'Cargando…' }: { texto?: string }) {
   return (
@@ -108,13 +131,72 @@ export function Cargando({ texto = 'Cargando…' }: { texto?: string }) {
 
 export function Vacio({ icono, titulo, texto, accion }: { icono: ReactNode; titulo: string; texto?: string; accion?: ReactNode }) {
   return (
-    <div className="flex flex-col items-center gap-3 rounded-2xl border border-dashed border-neutral-300 bg-white/60 px-6 py-14 text-center">
-      <div className="grid size-12 place-items-center rounded-full bg-neutral-100 text-neutral-500">{icono}</div>
-      <h3 className="text-lg font-semibold">{titulo}</h3>
+    <div className="flex flex-col items-center gap-2 rounded-xl border border-dashed border-neutral-300 bg-white/60 px-4 py-8 text-center md:py-10">
+      <div className="grid size-8 place-items-center rounded-full bg-neutral-100 text-neutral-500 [&>svg]:size-4">{icono}</div>
+      <h3 className="font-sans text-base font-semibold">{titulo}</h3>
       {texto && <p className="max-w-sm text-sm text-neutral-500">{texto}</p>}
-      {accion}
+      {accion && <div className="mt-1">{accion}</div>}
     </div>
   );
+}
+
+/** Pantalla de error con salida: nunca dejamos a nadie viendo un "Cargando…" para siempre. */
+export function ErrorCarga({ texto, reintentar }: { texto: string; reintentar?: () => void }) {
+  return (
+    <div className="mx-auto flex max-w-md flex-col items-center gap-3 rounded-xl border border-red-200 bg-white px-6 py-10 text-center">
+      <div className="grid size-10 place-items-center rounded-full bg-red-50 text-red-700">
+        <AlertCircle className="size-5" />
+      </div>
+      <p className="font-medium text-neutral-900">{texto}</p>
+      <div className="flex flex-wrap justify-center gap-2">
+        {reintentar && (
+          <Boton onClick={reintentar} icono={<RotateCw className="size-4" />}>
+            Intentar de nuevo
+          </Boton>
+        )}
+        <a href="/" className="inline-flex min-h-10 items-center rounded-xl px-4 text-sm font-medium text-neutral-600 hover:bg-neutral-200/60">
+          Ir al inicio
+        </a>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Carga datos de la API. Maneja error y reintento, y descarta respuestas de una ruta anterior
+ * (si cambias de cotización rápido, no se mezclan).
+ */
+export function useCarga<T>(ruta: string | null) {
+  const [estado, setEstado] = useState<{ ruta: string | null; datos?: T; error?: string }>({ ruta: null });
+  const [n, setN] = useState(0);
+  const actual = useRef(ruta);
+  actual.current = ruta;
+  useEffect(() => {
+    if (!ruta) return;
+    let vigente = true;
+    api<T>(ruta)
+      .then((datos) => vigente && actual.current === ruta && setEstado({ ruta, datos }))
+      .catch((e: Error) =>
+        vigente && actual.current === ruta &&
+        setEstado({ ruta, error: e.message === 'Failed to fetch' ? 'No hay conexión con el servidor.' : e.message }),
+      );
+    return () => {
+      vigente = false;
+    };
+  }, [ruta, n]);
+  const recargar = useCallback(() => setN((x) => x + 1), []);
+  const reintentar = useCallback(() => {
+    setEstado({ ruta: null });
+    setN((x) => x + 1);
+  }, []);
+  const deEstaRuta = estado.ruta === ruta;
+  return {
+    datos: deEstaRuta ? estado.datos : undefined,
+    error: deEstaRuta ? estado.error : undefined,
+    recargar,
+    reintentar,
+    setDatos: (d: T) => setEstado({ ruta, datos: d }),
+  };
 }
 
 // ---------- Avisos ----------
@@ -132,7 +214,7 @@ export function ProveedorAvisos({ children }: { children: ReactNode }) {
   return (
     <CtxAviso.Provider value={avisar}>
       {children}
-      <div className="pointer-events-none fixed inset-x-0 bottom-20 z-50 flex flex-col items-center gap-2 px-4 md:bottom-6" role="status">
+      <div className="pointer-events-none fixed inset-x-0 bottom-[calc(var(--alto-barra)+env(safe-area-inset-bottom)+12px)] z-50 flex flex-col items-center gap-2 px-4 md:bottom-6" role="status">
         {avisos.map((a) => (
           <div
             key={a.id}

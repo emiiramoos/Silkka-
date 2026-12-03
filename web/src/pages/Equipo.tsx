@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { UserPlus, ShieldCheck, User } from 'lucide-react';
 import { api } from '../api.ts';
 import { useYo } from '../main.tsx';
-import { Boton, Campo, Cargando, Tarjeta, claseInput, cx, useAviso } from '../components/ui.tsx';
+import { Boton, Campo, Cargando, ErrorCarga, Tarjeta, TituloPagina, claseInput, cx, useAviso } from '../components/ui.tsx';
 
 interface Miembro { id: number; nombre: string; email: string; rol: 'dueno' | 'equipo'; activo: number }
 
@@ -10,9 +10,13 @@ export function Equipo() {
   const yo = useYo();
   const avisar = useAviso();
   const [miembros, setMiembros] = useState<Miembro[] | null>(null);
+  const [error, setError] = useState('');
   const [f, setF] = useState({ nombre: '', email: '', password: '', rol: 'equipo' as 'equipo' | 'dueno' });
   const [pass, setPass] = useState('');
-  const cargar = () => api<Miembro[]>('/usuarios').then(setMiembros);
+  const cargar = () =>
+    api<Miembro[]>('/usuarios')
+      .then((m) => (setMiembros(m), setError('')))
+      .catch((e: Error) => setError(e.message === 'Failed to fetch' ? 'No hay conexión con el servidor.' : e.message));
   useEffect(() => {
     cargar();
   }, []);
@@ -28,12 +32,13 @@ export function Equipo() {
     }
   };
 
+  if (error && !miembros) return <ErrorCarga texto={error} reintentar={cargar} />;
   if (!miembros) return <Cargando />;
   const esDueno = yo.rol === 'dueno';
 
   return (
     <div className="flex flex-col gap-5">
-      <h1 className="font-display text-3xl font-bold">Equipo</h1>
+      <TituloPagina sub="Quién puede entrar al sistema y qué puede hacer.">Equipo</TituloPagina>
       <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_380px]">
         <Tarjeta titulo="Quién tiene acceso">
           <ul className="flex flex-col divide-y divide-neutral-100">
@@ -44,7 +49,7 @@ export function Equipo() {
                 </span>
                 <div className="min-w-0 flex-1">
                   <div className="font-medium">
-                    {m.nombre} {m.id === yo.id && <span className="text-xs text-neutral-400">(tú)</span>}
+                    {m.nombre} {m.id === yo.id && <span className="text-xs text-neutral-500">(tú)</span>}
                   </div>
                   <div className="truncate text-sm text-neutral-500">
                     {m.email} · {m.rol === 'dueno' ? 'Dueño: puede aprobar' : 'Equipo'}
@@ -55,7 +60,12 @@ export function Equipo() {
                   <Boton
                     variante={m.activo ? 'peligro' : 'secundario'}
                     onClick={async () => {
-                      await api(`/usuarios/${m.id}/activo`, { body: { activo: !m.activo } });
+                      try {
+                        await api(`/usuarios/${m.id}/activo`, { body: { activo: !m.activo } });
+                        avisar(m.activo ? `${m.nombre} ya no puede entrar.` : `${m.nombre} puede volver a entrar.`);
+                      } catch (e) {
+                        avisar((e as Error).message, 'error');
+                      }
                       cargar();
                     }}
                   >

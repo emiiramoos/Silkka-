@@ -64,7 +64,10 @@ export const config = () => ({
   tar: e.SILKKA_TARJETA || '',
   met: e.SILKKA_METODOS || 'Transferencia, depósito o efectivo',
   vig: Number(e.VIGENCIA_DIAS || 15),
+  terminos: TERMINOS,
 });
+/** Datos del negocio que salen en la hoja. Se congelan al aprobar cada versión. */
+export type ConfigHoja = ReturnType<typeof config>;
 
 const fecha = (d: Date) => d.toLocaleDateString('es-MX', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'America/Cancun' });
 
@@ -78,8 +81,7 @@ export interface DatosHoja {
   borrador?: boolean;
 }
 
-export function hojaHTML(d: DatosHoja): string {
-  const cfg = config();
+export function hojaHTML(d: DatosHoja, cfg: ConfigHoja = config()): string {
   const c = d.contenido;
   const tot = calcularTotales(c);
   const f = new Date(d.fecha.includes('T') ? d.fecha : d.fecha.replace(' ', 'T') + 'Z');
@@ -101,7 +103,7 @@ export function hojaHTML(d: DatosHoja): string {
     .filter((x) => x[1])
     .map(([k, v]) => `<span>${ic(k)}${t(v)}</span>`)
     .join('');
-  const terms = TERMINOS.replace(/\{vig\}/g, String(cfg.vig))
+  const terms = cfg.terminos.replace(/\{vig\}/g, String(cfg.vig))
     .replace(/\{ant\}/g, String(ant))
     .split('\n')
     .map((s) => s.trim())

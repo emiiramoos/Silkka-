@@ -1,6 +1,8 @@
 import { describe, expect, it, beforeEach } from 'vitest';
 import { calcularTotales, aCentavos } from '../src/shared/calculo.ts';
-import { abrirDB, type DB } from '../src/server/db.ts';
+import { abrirDB, migrar, type DB } from '../src/server/db.ts';
+import { reiniciarLimites } from '../src/server/auth.ts';
+import { contenidoSchema } from '../src/shared/tipos.ts';
 import { crearApp } from '../src/server/app.ts';
 import type { Contenido } from '../src/shared/tipos.ts';
 
@@ -34,9 +36,24 @@ describe('totales', () => {
     expect(t.iva).toBe(1600); // 9999 * 0.16 = 1599.84
     expect(t.anticipo + t.saldo).toBe(t.total);
   });
-  it('convierte pesos a centavos', () => {
+  it('convierte pesos a centavos y rechaza textos ambiguos', () => {
     expect(aCentavos('230')).toBe(23000);
-    expect(aCentavos('$1,230.505')).toBe(123051);
+    expect(aCentavos('230.5')).toBe(23050);
+    expect(aCentavos('$1,230.50')).toBe(123050);
+    expect(aCentavos('12,50')).toBeNull();
+    expect(aCentavos('230abc')).toBeNull();
+    expect(aCentavos('1.234,5')).toBeNull();
+    expect(aCentavos('1.505')).toBeNull();
+  });
+  it('no pierde centavos con porcentajes con decimales', () => {
+    const t = calcularTotales(contenido({ productos: [{ id: 'p', nombre: 'x', descripcion: '', tecnicas: [], cantidad: 1, precioUnitario: 69905625 }], descuentoPct: 24.08 }));
+    expect(t.descuento).toBe(16833275);
+  });
+  it('las tallas deben sumar las piezas y los porcentajes llevan máximo 2 decimales', () => {
+    const p = { id: 'p', nombre: 'x', descripcion: '', tecnicas: [], cantidad: 20, precioUnitario: 100 };
+    expect(contenidoSchema.safeParse(contenido({ productos: [{ ...p, tallas: { M: 10, G: 8 } }] })).success).toBe(false);
+    expect(contenidoSchema.safeParse(contenido({ productos: [{ ...p, tallas: { M: 10, G: 10 } }] })).success).toBe(true);
+    expect(contenidoSchema.safeParse(contenido({ descuentoPct: 5.125 })).success).toBe(false);
   });
 });
 
@@ -56,6 +73,7 @@ describe('flujo de aprobación', () => {
   const nueva = { cliente: { nombre: 'Ana', empresaEvento: 'Liga Cancún', telefono: '998 123 4567', correo: '' }, titulo: '', contenido: contenido() };
 
   beforeEach(async () => {
+    reiniciarLimites();
     process.env.AUTOMATION_TOKEN = 'token-de-prueba-123';
     process.env.CLAVE_INSTALACION = 'clave-instalacion';
     db = abrirDB(':memory:');
@@ -130,14 +148,78 @@ describe('flujo de aprobación', () => {
     expect((await pedir('dueno', 'POST', `/api/cotizaciones/${json.id}/accion`, { accion: 'aprobar', version: 2 })).status).toBe(200);
   });
 
+  const hoja = (id: number, v: number, tipo = 'hoja') => app.request(`/api/cotizaciones/${id}/${tipo}?v=${v}`, { headers: { cookie: cookies.equipo } });
+
   it('la hoja lleva marca de borrador hasta que se aprueba, y no sirve con versión vieja', async () => {
     const { json } = await pedir('equipo', 'POST', '/api/cotizaciones', nueva);
-    const hoja = async (v: number) => app.request(`/api/cotizaciones/${json.id}/hoja?v=${v}`, { headers: { cookie: cookies.equipo } });
-    expect(await (await hoja(1)).text()).toContain('BORRADOR');
+    expect(await (await hoja(json.id, 1)).text()).toContain('BORRADOR');
     await pedir('dueno', 'POST', `/api/cotizaciones/${json.id}/accion`, { accion: 'aprobar', version: 1 });
-    expect(await (await hoja(1)).text()).not.toContain('BORRADOR');
+    expect(await (await hoja(json.id, 1)).text()).not.toContain('BORRADOR');
     await pedir('equipo', 'PUT', `/api/cotizaciones/${json.id}`, { ...nueva, version: 1 });
-    expect((await hoja(1)).status).toBe(409);
+    expect((await hoja(json.id, 1)).status).toBe(409);
+  });
+
+  it('el servidor no entrega PDF de una versión sin aprobar', async () => {
+    const { json } = await pedir('equipo', 'POST', '/api/cotizaciones', nueva);
+    expect((await hoja(json.id, 1, 'pdf')).status).toBe(403);
+  });
+
+  it('una versión aprobada conserva el banco con el que se aprobó', async () => {
+    process.env.SILKKA_BANCO = 'Banco Uno';
+    const { json } = await pedir('equipo', 'POST', '/api/cotizaciones', nueva);
+    await pedir('dueno', 'POST', `/api/cotizaciones/${json.id}/accion`, { accion: 'aprobar', version: 1 });
+    process.env.SILKKA_BANCO = 'Banco Dos';
+    const html = await (await hoja(json.id, 1)).text();
+    delete process.env.SILKKA_BANCO;
+    expect(html).toContain('Banco Uno');
+    expect(html).not.toContain('Banco Dos');
+  });
+
+  it('si el cliente acepta la versión enviada mientras se prepara otra, se registra sobre la enviada', async () => {
+    const { json } = await pedir('equipo', 'POST', '/api/cotizaciones', nueva);
+    const accion = (quien: string, accion: string, version: number) => pedir(quien, 'POST', `/api/cotizaciones/${json.id}/accion`, { accion, version });
+    await accion('dueno', 'aprobar', 1);
+    await accion('equipo', 'enviar', 1);
+    const cambio = { ...nueva, contenido: contenido({ descuentoPct: 10 }), version: 1 };
+    await pedir('equipo', 'PUT', `/api/cotizaciones/${json.id}`, cambio);
+    let q = (await pedir('equipo', 'GET', `/api/cotizaciones/${json.id}`)).json;
+    expect(q.estado).toBe('borrador');
+    expect(q.clienteTieneOtraVersion).toEqual({ version: 1, total: 812000 });
+    // El cliente todavía puede descargar (y el equipo reenviar) la versión que recibió
+    expect((await hoja(json.id, 1, 'pdf')).status).not.toBe(409);
+    expect((await hoja(json.id, 2, 'pdf')).status).toBe(403);
+    expect((await accion('equipo', 'ganada', 2)).status).toBe(200);
+    q = (await pedir('equipo', 'GET', `/api/cotizaciones/${json.id}`)).json;
+    expect(q.estado).toBe('ganada');
+    expect(q.totales.total).toBe(812000);
+    expect(q.version).toBe(3);
+  });
+
+  it('nunca se queda el sistema sin un dueño activo', async () => {
+    await pedir('dueno', 'POST', '/api/usuarios', { nombre: 'Socio', email: 'socio@silkka.mx', password: 'secreta123', rol: 'dueno' });
+    cookies.socio = (await pedir(null, 'POST', '/api/entrar', { email: 'socio@silkka.mx', password: 'secreta123' })).cookie!;
+    const usuarios = (await pedir('dueno', 'GET', '/api/usuarios')).json;
+    const id = (email: string) => usuarios.find((u: any) => u.email === email).id;
+    const [a, b] = await Promise.all([
+      pedir('dueno', 'POST', `/api/usuarios/${id('socio@silkka.mx')}/activo`, { activo: false }),
+      pedir('socio', 'POST', `/api/usuarios/${id('dueno@silkka.mx')}/activo`, { activo: false }),
+    ]);
+    expect([a.status, b.status].sort()).toEqual([200, 403]);
+    const activos = (await pedir(a.status === 200 ? 'dueno' : 'socio', 'GET', '/api/usuarios')).json.filter((u: any) => u.rol === 'dueno' && u.activo);
+    expect(activos).toHaveLength(1);
+  });
+
+  it('limita los intentos de contraseña', async () => {
+    for (let i = 0; i < 8; i++) expect((await pedir(null, 'POST', '/api/entrar', { email: 'caro@silkka.mx', password: 'mala' })).status).toBe(401);
+    expect((await pedir(null, 'POST', '/api/entrar', { email: 'caro@silkka.mx', password: 'secreta123' })).status).toBe(429);
+  });
+
+  it('las cotizaciones antiguas recuperan los datos del cliente de su versión guardada', async () => {
+    const { json } = await pedir('equipo', 'POST', '/api/cotizaciones', nueva);
+    db.prepare('UPDATE cotizaciones SET cliente_datos = NULL WHERE id = ?').run(json.id);
+    db.prepare("UPDATE clientes SET nombre = 'Otro'").run();
+    migrar(db);
+    expect((await pedir('equipo', 'GET', `/api/cotizaciones/${json.id}`)).json.cliente.nombre).toBe('Ana');
   });
 
   it('los datos del cliente de una cotización no cambian si otra cotización los actualiza', async () => {

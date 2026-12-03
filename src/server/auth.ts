@@ -1,4 +1,5 @@
-import { randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
+import { randomBytes, scrypt, scryptSync, timingSafeEqual } from 'node:crypto';
+import { promisify } from 'node:util';
 import type { DB } from './db.ts';
 import type { Usuario } from './cotizaciones.ts';
 import { ErrorNegocio } from './cotizaciones.ts';
@@ -10,12 +11,36 @@ export function hashear(password: string) {
   return `${sal.toString('hex')}:${scryptSync(password, sal, 64).toString('hex')}`;
 }
 
-function verificar(password: string, guardado: string) {
+const scryptAsync = promisify(scrypt) as (p: string, s: Buffer, n: number) => Promise<Buffer>;
+// Hash de relleno: así un correo inexistente tarda lo mismo que uno real
+const RELLENO = hashear(randomBytes(12).toString('hex'));
+
+/** Verificación asíncrona: no bloquea al servidor mientras calcula. */
+async function verificar(password: string, guardado: string) {
   const [sal, hash] = guardado.split(':');
-  const a = scryptSync(password, Buffer.from(sal, 'hex'), 64);
-  const b = Buffer.from(hash, 'hex');
+  const a = await scryptAsync(password, Buffer.from(sal!, 'hex'), 64);
+  const b = Buffer.from(hash!, 'hex');
   return a.length === b.length && timingSafeEqual(a, b);
 }
+
+// ---------- Límite de intentos de entrada ----------
+const VENTANA_MS = 15 * 60 * 1000;
+const MAX_POR_CORREO = 8;
+const MAX_POR_ORIGEN = 30;
+const fallos = new Map<string, number[]>();
+
+function recientes(clave: string) {
+  const ahora = Date.now();
+  const l = (fallos.get(clave) ?? []).filter((t) => ahora - t < VENTANA_MS);
+  if (l.length) fallos.set(clave, l);
+  else fallos.delete(clave);
+  return l;
+}
+function anotarFallo(clave: string) {
+  fallos.set(clave, [...recientes(clave), Date.now()]);
+}
+/** Para pruebas */
+export const reiniciarLimites = () => fallos.clear();
 
 export const hayUsuarios = (db: DB) => (db.prepare('SELECT COUNT(*) AS n FROM usuarios').get() as { n: number }).n > 0;
 
@@ -31,11 +56,22 @@ export function crearUsuario(db: DB, d: { nombre: string; email: string; passwor
   }
 }
 
-export function iniciarSesion(db: DB, email: string, password: string) {
-  const u = db.prepare('SELECT id, hash, activo FROM usuarios WHERE email = ?').get(email.trim().toLowerCase()) as
+export async function iniciarSesion(db: DB, emailEntrada: string, password: string, origen = 'local') {
+  const email = emailEntrada.trim().toLowerCase();
+  const cCorreo = 'c:' + email;
+  const cOrigen = 'o:' + origen;
+  if (recientes(cCorreo).length >= MAX_POR_CORREO || recientes(cOrigen).length >= MAX_POR_ORIGEN)
+    throw new ErrorNegocio('Demasiados intentos fallidos. Espera 15 minutos e inténtalo de nuevo.', 429);
+  const u = db.prepare('SELECT id, hash, activo FROM usuarios WHERE email = ?').get(email) as
     | { id: number; hash: string; activo: number }
     | undefined;
-  if (!u || !u.activo || !verificar(password, u.hash)) throw new ErrorNegocio('Correo o contraseña incorrectos.', 401);
+  const ok = await verificar(password, u?.hash ?? RELLENO);
+  if (!u || !u.activo || !ok) {
+    anotarFallo(cCorreo);
+    anotarFallo(cOrigen);
+    throw new ErrorNegocio('Correo o contraseña incorrectos.', 401);
+  }
+  fallos.delete(cCorreo);
   const token = randomBytes(32).toString('hex');
   db.prepare(`INSERT INTO sesiones (token, usuario_id, expira) VALUES (?, ?, datetime('now', '+${DIAS_SESION} days'))`).run(token, u.id);
   return { token, maxAge: DIAS_SESION * 86400 };

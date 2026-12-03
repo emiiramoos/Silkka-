@@ -21,6 +21,23 @@ import { htmlAPdf } from './pdf.ts';
 type Env = { Variables: { usuario: Usuario } };
 const COOKIE = 'silkka_sesion';
 
+/** La cookie va con `Secure` siempre, salvo en la propia computadora (localhost) sin HTTPS. */
+const cookieSegura = (c: Context) => {
+  const host = (c.req.header('host') ?? '').split(':')[0];
+  return c.req.url.startsWith('https') || !['localhost', '127.0.0.1', '::1', '[::1]'].includes(host!);
+};
+/** IP de quien se conecta (para limitar intentos de entrada). Detrás de un proxy usa X-Forwarded-For solo si TRUST_PROXY=1. */
+const origenDe = (c: Context) => {
+  if (process.env.TRUST_PROXY === '1') {
+    const xff = c.req.header('x-forwarded-for');
+    if (xff) return xff.split(',')[0]!.trim();
+  }
+  const env = c.env as { incoming?: { socket?: { remoteAddress?: string } } } | undefined;
+  return env?.incoming?.socket?.remoteAddress ?? 'local';
+};
+const ponerSesion = (c: Context, s: { token: string; maxAge: number }) =>
+  setCookie(c, COOKIE, s.token, { httpOnly: true, sameSite: 'Lax', path: '/', maxAge: s.maxAge, secure: cookieSegura(c) });
+
 export function crearApp(db: DB) {
   const app = new Hono<Env>();
 
@@ -65,15 +82,13 @@ export function crearApp(db: DB) {
       if (auth.hayUsuarios(db)) throw new ErrorNegocio('El sistema ya está configurado.', 409);
       auth.crearUsuario(db, { nombre: d.nombre, email: d.email, password: d.password, rol: 'dueno' });
     });
-    const s = auth.iniciarSesion(db, d.email, d.password);
-    setCookie(c, COOKIE, s.token, { httpOnly: true, sameSite: 'Lax', path: '/', maxAge: s.maxAge, secure: c.req.url.startsWith('https') });
+    ponerSesion(c, await auth.iniciarSesion(db, d.email, d.password, origenDe(c)));
     return c.json({ ok: true });
   });
 
   app.post('/api/entrar', async (c) => {
     const d = z.object({ email: z.string(), password: z.string() }).parse(await c.req.json());
-    const s = auth.iniciarSesion(db, d.email, d.password);
-    setCookie(c, COOKIE, s.token, { httpOnly: true, sameSite: 'Lax', path: '/', maxAge: s.maxAge, secure: c.req.url.startsWith('https') });
+    ponerSesion(c, await auth.iniciarSesion(db, d.email, d.password, origenDe(c)));
     return c.json({ ok: true });
   });
 
@@ -119,12 +134,9 @@ export function crearApp(db: DB) {
     return c.json({ id: auth.crearUsuario(db, d) }, 201);
   });
   app.post('/api/usuarios/:id/activo', async (c) => {
-    soloDueno(c);
-    const id = idParam(c);
-    if (id === c.get('usuario').id) throw new ErrorNegocio('No puedes desactivarte a ti mismo.');
     const { activo } = z.object({ activo: z.boolean() }).parse(await c.req.json());
-    db.prepare('UPDATE usuarios SET activo = ? WHERE id = ?').run(activo ? 1 : 0, id);
-    if (!activo) db.prepare('DELETE FROM sesiones WHERE usuario_id = ?').run(id);
+    // Rol, sesión y "último dueño" se revisan dentro de la transacción
+    cot.cambiarActivo(db, c.get('usuario'), idParam(c), activo);
     return c.json({ ok: true });
   });
   app.post('/api/yo/password', async (c) => {
@@ -167,27 +179,29 @@ export function crearApp(db: DB) {
   });
 
   /**
-   * La hoja SIEMPRE corresponde a la versión pedida (?v=). Si esa versión no está aprobada por el dueño,
-   * lleva la marca "BORRADOR · NO ENVIAR" para que nadie la mande al cliente por error.
+   * La hoja corresponde a la versión pedida (?v=): la actual o la que tiene el cliente.
+   * Vista interna: si la versión no está aprobada lleva la marca "BORRADOR · NO ENVIAR".
+   * PDF: el servidor SOLO lo genera para versiones aprobadas por el dueño, con los datos congelados al aprobar.
    */
-  const datosHoja = (c: Context) => {
-    const q = cot.obtenerCotizacion(db, idParam(c));
-    const v = Number(c.req.query('v') ?? q.version);
-    if (v !== q.version) throw new ErrorNegocio('Esa versión ya cambió. Recarga la página para ver la actual.', 409);
-    const atiende = q.asignadoA
-      ? (db.prepare('SELECT nombre FROM usuarios WHERE id = ?').get(q.asignadoA) as { nombre: string } | undefined)?.nombre
-      : undefined;
-    const aprobada = q.versionAprobada === q.version && ['aprobada', 'enviada', 'ganada'].includes(q.estado);
-    return { q, aprobada, html: hojaHTML({ folio: q.folio, fecha: q.creado, atiende, cliente: q.cliente, contenido: q.contenido, borrador: !aprobada }) };
+  const hoja = (c: Context) => {
+    const id = idParam(c);
+    const v = Number(c.req.query('v'));
+    if (!Number.isInteger(v)) throw new ErrorNegocio('Falta la versión.', 400);
+    return cot.hojaDeVersion(db, id, v);
   };
-  app.get('/api/cotizaciones/:id/hoja', (c) => c.html(datosHoja(c).html));
+  app.get('/api/cotizaciones/:id/hoja', (c) => {
+    const h = hoja(c);
+    return c.html(hojaHTML(h.datos, h.cfg));
+  });
   app.get('/api/cotizaciones/:id/pdf', async (c) => {
-    const { q, html } = datosHoja(c);
-    const pdf = await htmlAPdf(html);
+    const h = hoja(c);
+    if (!h.aprobada) throw new ErrorNegocio('Esta versión no está aprobada por el dueño. No se puede descargar para el cliente.', 403);
+    const pdf = await htmlAPdf(hojaHTML(h.datos, h.cfg));
     const descargar = c.req.query('descargar') === '1';
     return c.body(new Uint8Array(pdf), 200, {
       'Content-Type': 'application/pdf',
-      'Content-Disposition': `${descargar ? 'attachment' : 'inline'}; filename="Cotizacion-${q.folio}.pdf"`,
+      'Content-Disposition': `${descargar ? 'attachment' : 'inline'}; filename="Cotizacion-${h.folio}-v${c.req.query('v')}.pdf"`,
+      'Cache-Control': 'private, no-store',
     });
   });
 

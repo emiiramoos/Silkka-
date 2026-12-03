@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { NavLink, Link } from 'react-router-dom';
+import { NavLink, Link, useLocation } from 'react-router-dom';
 import { Home, FileText, Users, UserCog, LogOut, Plus } from 'lucide-react';
 import { api } from '../api.ts';
 import { useYo } from '../main.tsx';
@@ -14,6 +14,9 @@ const NAV = [
 
 export function Marco({ children }: { children: ReactNode }) {
   const yo = useYo();
+  const { pathname } = useLocation();
+  // "Cotizaciones" no se marca cuando estás creando una nueva
+  const activo = (a: string, isActive: boolean) => isActive && !(a === '/cotizaciones' && pathname === '/cotizaciones/nueva');
   const salir = async () => {
     await api('/salir', { metodo: 'POST' });
     location.href = '/';
@@ -32,7 +35,7 @@ export function Marco({ children }: { children: ReactNode }) {
         <div className="px-4">
           <Link
             to="/cotizaciones/nueva"
-            className="mb-5 flex min-h-11 items-center justify-center gap-2 rounded-xl bg-acento font-medium text-white hover:bg-acento-oscuro"
+            className="mb-5 flex min-h-11 items-center justify-center gap-2 rounded-xl bg-acento font-semibold text-tinta hover:bg-[#25b1ff]"
           >
             <Plus className="size-4" /> Nueva cotización
           </Link>
@@ -46,7 +49,7 @@ export function Marco({ children }: { children: ReactNode }) {
               className={({ isActive }) =>
                 cx(
                   'flex min-h-11 items-center gap-3 rounded-xl px-3 text-[15px] transition-colors',
-                  isActive ? 'bg-white/10 font-medium text-white' : 'text-neutral-400 hover:bg-white/5 hover:text-white',
+                  activo(a, isActive) ? 'bg-white/10 font-medium text-white' : 'text-neutral-400 hover:bg-white/5 hover:text-white',
                 )
               }
             >
@@ -80,24 +83,34 @@ export function Marco({ children }: { children: ReactNode }) {
         </button>
       </header>
 
-      <main className="mx-auto max-w-7xl px-4 pt-6 pb-28 md:px-8 md:pt-8 md:pb-12">{children}</main>
+      <main className="mx-auto max-w-7xl px-4 pt-5 pb-[calc(var(--alto-barra)+env(safe-area-inset-bottom)+24px)] md:px-8 md:pt-8 md:pb-12">{children}</main>
 
-      {/* Navegación inferior (celular) */}
-      <nav className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t border-neutral-200 bg-white pb-[env(safe-area-inset-bottom)] md:hidden">
-        {NAV.slice(0, 2).map(({ a, t, i: I, fin }) => (
-          <NavLink key={a} to={a} end={fin} className={({ isActive }) => cx('flex flex-col items-center gap-0.5 py-2 text-[11px]', isActive ? 'text-acento' : 'text-neutral-500')}>
-            <I className="size-5" />
-            {t}
-          </NavLink>
-        ))}
-        <Link to="/cotizaciones/nueva" className="flex flex-col items-center justify-center" aria-label="Nueva cotización">
-          <span className="-mt-6 grid size-12 place-items-center rounded-full bg-acento text-white shadow-lg ring-4 ring-white">
-            <Plus className="size-6" />
-          </span>
-        </Link>
-        {NAV.slice(2).map(({ a, t, i: I }) => (
-          <NavLink key={a} to={a} className={({ isActive }) => cx('flex flex-col items-center gap-0.5 py-2 text-[11px]', isActive ? 'text-acento' : 'text-neutral-500')}>
-            <I className="size-5" />
+      {/* Navegación inferior (celular): 5 destinos iguales, "Nueva" incluido */}
+      <nav
+        aria-label="Principal"
+        className="fixed inset-x-0 bottom-0 z-30 grid h-[calc(var(--alto-barra)+env(safe-area-inset-bottom))] grid-cols-5 gap-1 border-t border-neutral-200 bg-white px-1 pt-1 pb-[calc(env(safe-area-inset-bottom)+4px)] md:hidden"
+      >
+        {[...NAV.slice(0, 2), { a: '/cotizaciones/nueva', t: 'Nueva', i: Plus, fin: true }, ...NAV.slice(2)].map(({ a, t, i: I, fin }) => (
+          <NavLink
+            key={a}
+            to={a}
+            end={fin}
+            className={({ isActive }) =>
+              cx(
+                'flex min-h-14 flex-col items-center justify-center gap-0.5 rounded-xl text-[11px] font-medium',
+                activo(a, isActive) ? 'bg-acento-claro text-acento-texto' : 'text-neutral-500',
+              )
+            }
+          >
+            {a === '/cotizaciones/nueva' ? (
+              <span className="grid size-6 place-items-center rounded-md bg-acento text-tinta">
+                <I className="size-4.5" />
+              </span>
+            ) : (
+              <span className="grid size-6 place-items-center">
+                <I className="size-5" />
+              </span>
+            )}
             {t}
           </NavLink>
         ))}

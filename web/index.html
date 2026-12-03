@@ -1,12 +1,21 @@
 <!doctype html>
-<html lang="es">
+<html lang="es-MX">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="theme-color" content="#0b0b0c" />
+    <meta name="theme-color" content="#050824" />
     <link rel="icon" href="/favicon.png" />
     <link rel="apple-touch-icon" href="/marca/icono-180.png" />
-    <title>NEXUZ · Cotizaciones</title>
+    <script>
+      (() => {
+        let tema = 'sistema';
+        try { tema = localStorage.getItem('nexuz_tema') || tema; } catch {}
+        const oscuro = tema === 'oscuro' || (tema !== 'claro' && matchMedia('(prefers-color-scheme: dark)').matches);
+        document.documentElement.dataset.tema = oscuro ? 'oscuro' : 'claro';
+        document.querySelector('meta[name="theme-color"]').content = oscuro ? '#050824' : '#EEF0F8';
+      })();
+    </script>
+    <title>NEXUZ CRM</title>
   </head>
   <body>
     <div id="root"></div>

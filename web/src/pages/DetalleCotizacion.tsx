@@ -105,7 +105,7 @@ export function DetalleCotizacion() {
           {visto && c.envio === 'enviada' && <a className={cx(claseEnlace, 'text-sm')} href={pdf(c.version)}>Reenviar PDF</a>}
         </>}
         {c.estado === 'no_aprobada' && <>{c.motivo && <p className="text-sm">{c.motivo}</p>}<Boton cargando={ocupado} onClick={() => accion('reabrir')}>Reabrir</Boton></>}
-        {c.estado === 'error' && <><p className="w-full rounded-lg border border-red-200 bg-white/70 p-3 text-sm text-red-800">{c.motivo}</p><Link to={`/cotizaciones/nueva?desde=${id}`}><Boton variante="primario">Crear cotización corregida</Boton></Link></>}
+        {c.estado === 'error' && <><p className="w-full rounded-lg border border-red-200 bg-superficie/70 p-3 text-sm text-red-800">{c.motivo}</p><Link to={`/cotizaciones/nueva?desde=${id}`}><Boton variante="primario">Crear cotización corregida</Boton></Link></>}
         {c.estado === 'aprobada' && <><AvancePago pagado={c.pagado} total={c.totales.total} /><div className="flex flex-wrap gap-2">{saldo > 0 && <Boton variante="exito" onClick={() => abrir('pago')}>Registrar otro pago</Boton>}{visto && <a href={pdf(c.version)}><Boton icono={<Download className="size-4" />}>Descargar PDF</Boton></a>}</div></>}
       </div>
       {(c.estado === 'espera' || c.estado === 'no_aprobada') && <div className="mt-4 flex flex-wrap gap-2 border-t border-neutral-300/60 pt-3">
@@ -127,7 +127,7 @@ export function DetalleCotizacion() {
         <Tarjeta titulo="Historial y notas"><Campo etiqueta="Nota interna"><textarea className={claseInput} value={nota} onChange={e => setNota(e.target.value)} /></Campo><Boton className="my-3" disabled={!nota.trim()} cargando={ocupado} onClick={async () => { await ejecutar(`/cotizaciones/${id}/notas`,{texto:nota}); setNota(''); }}>Guardar nota</Boton><ol className="space-y-3">{c.eventos.map(e => <li key={e.id} className="border-l-2 border-acento pl-3 text-sm"><p>{e.mensaje}</p><p className="text-xs text-neutral-500" title={fechaLarga(e.creado)}>{e.usuario} · {haceCuanto(e.creado)}</p></li>)}</ol></Tarjeta>
       </div>
     </div>
-    {dialogo && <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onKeyDown={e => { if(e.key === 'Escape' && !ocupado) setDialogo(null); }}><section role="dialog" aria-modal="true" aria-labelledby="titulo-dialogo" className="max-h-[90vh] w-full max-w-lg overflow-auto rounded-xl bg-white p-6 shadow-xl"><h2 id="titulo-dialogo" className="mb-4 font-sans text-lg font-semibold">{dialogo === 'aprobar' ? 'Registrar pago y aprobar' : dialogo === 'pago' ? 'Registrar otro pago' : dialogo === 'error' ? 'Marcar como Error' : 'No aprobada'}</h2>
+    {dialogo && <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onKeyDown={e => { if(e.key === 'Escape' && !ocupado) setDialogo(null); }}><section role="dialog" aria-modal="true" aria-labelledby="titulo-dialogo" className="max-h-[90vh] w-full max-w-lg overflow-auto rounded-xl bg-superficie p-6 shadow-xl"><h2 id="titulo-dialogo" className="mb-4 font-sans text-lg font-semibold">{dialogo === 'aprobar' ? 'Registrar pago y aprobar' : dialogo === 'pago' ? 'Registrar otro pago' : dialogo === 'error' ? 'Marcar como Error' : 'No aprobada'}</h2>
       {(dialogo === 'pago' || dialogo === 'aprobar') ? <div className="grid gap-3">
         <p>Disponible por pagar: {pesos(dialogo === 'aprobar' ? c.clienteTieneOtraVersion?.total ?? c.totales.total : saldo)}</p>
         <Campo etiqueta="Monto en pesos *" error={errorDialogo}><input autoFocus className={claseInput} inputMode="decimal" value={monto} onChange={e => setMonto(e.target.value)} /></Campo>
@@ -224,7 +224,7 @@ export function VistaHoja({ src }: { src: string }) {
     return () => ro.disconnect();
   }, []);
   return (
-    <div ref={caja} className="overflow-hidden rounded-xl border border-neutral-200 bg-white" style={{ height: alto * escala }}>
+    <div ref={caja} className="overflow-hidden rounded-xl border border-neutral-200 bg-superficie" style={{ height: alto * escala }}>
       <iframe
         title="Vista de la cotización"
         src={src}
@@ -236,7 +236,7 @@ export function VistaHoja({ src }: { src: string }) {
 }
 
 function Numero({ n }: { n: number }) {
-  return <span className="grid size-7 shrink-0 place-items-center rounded-full bg-white text-sm font-bold text-acento-texto ring-1 ring-sky-200">{n}</span>;
+  return <span className="grid size-7 shrink-0 place-items-center rounded-full bg-superficie text-sm font-bold text-acento-texto ring-1 ring-sky-200">{n}</span>;
 }
 function AvancePago({ pagado, total }: { pagado: number; total: number }) {
   const porcentaje = total > 0 ? Math.min(100, Math.max(0, pagado / total * 100)) : 100;

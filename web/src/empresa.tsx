@@ -1,7 +1,8 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import { Link as RouterLink, NavLink as RouterNavLink, Navigate, useLocation, useNavigate, type LinkProps, type NavLinkProps } from 'react-router-dom';
+import { ChevronDown, Check } from 'lucide-react';
 import { api } from './api.ts';
-import { Cargando, ErrorCarga, claseInput } from './components/ui.tsx';
+import { Cargando, ErrorCarga } from './components/ui.tsx';
 
 export interface Empresa {
   id: number;
@@ -71,12 +72,10 @@ export function ProveedorEmpresa({ children }: { children: ReactNode }) {
 export function SelectorEmpresa() {
   const { empresa, empresas } = useEmpresa();
   const ir = useNavigate();
-  return <label className="flex min-w-0 items-center gap-2">
-    <span className="size-3 shrink-0 rounded-full" style={{ backgroundColor: empresa.color }} />
-    <select aria-label="Empresa activa" className={claseInput + ' text-neutral-900'} value={empresa.clave} onChange={e => ir('/' + e.target.value + '/')}>
-      {empresas.map(e => <option key={e.clave} value={e.clave}>{e.nombre}</option>)}
-    </select>
-  </label>;
+  return <details className="nx-empresa" onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget as Node)) e.currentTarget.open = false; }} onKeyDown={e => { if (e.key === 'Escape') { e.currentTarget.open = false; e.currentTarget.querySelector('summary')?.focus(); } }}>
+    <summary aria-label={`Empresa activa: ${empresa.nombre}`}><span className="size-2 shrink-0 rounded-full" style={{ backgroundColor: empresa.color }} /><span className="min-w-0 flex-1 truncate">{empresa.nombre}</span><ChevronDown className="size-3 shrink-0" /></summary>
+    <div className="nx-empresa-menu" aria-label="Cambiar empresa">{empresas.map(e => <button key={e.clave} aria-current={e.clave === empresa.clave} onClick={evento => { const menu = evento.currentTarget.closest('details'); if (menu) menu.open = false; ir('/' + e.clave + '/'); }}><span className="size-2 shrink-0 rounded-full" style={{ backgroundColor: e.color }} />{e.nombre}{e.clave === empresa.clave && <Check className="ml-auto size-4" />}</button>)}</div>
+  </details>;
 }
 export function Link({ to, ...props }: LinkProps) {
   const { ruta } = useEmpresa();

@@ -1,12 +1,13 @@
 import { useState, type FormEvent } from 'react';
+import { Logo, SelectorTema } from '../components/Tema.tsx';
 import { api } from '../api.ts';
 
 function CampoNx({ etiqueta, ayuda, children }: { etiqueta: string; ayuda?: string; children: React.ReactNode }) {
   return (
     <label className="block">
-      <span className="mb-1.5 block text-sm font-medium text-white/80">{etiqueta}</span>
+      <span className="mb-1.5 block text-sm font-medium text-neutral-700">{etiqueta}</span>
       {children}
-      {ayuda && <span className="mt-1.5 block text-xs text-white/50">{ayuda}</span>}
+      {ayuda && <span className="mt-1.5 block text-xs text-neutral-500">{ayuda}</span>}
     </label>
   );
 }
@@ -31,7 +32,8 @@ export function Entrar({ configurar, alEntrar }: { configurar: boolean; alEntrar
   };
 
   return (
-    <div className="nx-fondo relative isolate min-h-dvh overflow-hidden text-white">
+    <div className="nx-entrada nx-fondo relative isolate min-h-dvh overflow-hidden text-neutral-900">
+      <div className="absolute right-4 top-4 z-10"><SelectorTema /></div>
       <div aria-hidden className="nx-lineas absolute inset-0 -z-10" />
       <div aria-hidden className="absolute inset-0 -z-10">
         <div className="nx-orbe nx-orbe-1" />
@@ -41,14 +43,16 @@ export function Entrar({ configurar, alEntrar }: { configurar: boolean; alEntrar
 
       <div className="mx-auto grid min-h-dvh max-w-6xl items-center gap-10 px-6 py-10 md:grid-cols-2 md:gap-16">
         {/* Marca: solo la X y el slogan */}
-        <div className="nx-aparecer flex flex-col items-center text-center">
+        <div className="nx-marca-entrada nx-aparecer flex flex-col items-center text-center">
           <img src="/marca/x.png" alt="NEXUZ" className="nx-x h-24 w-auto md:h-56" />
-          <p className="mt-6 font-tecnica text-[11px] tracking-[0.35em] text-white/85 md:mt-10 md:text-sm">MOVE SMARTER, GROW FASTER</p>
+          <Logo className="mt-6 h-10 md:h-14" />
+          <p className="mt-6 font-tecnica text-[11px] tracking-[0.35em] text-neutral-600 md:mt-10 md:text-sm">MOVE SMARTER, GROW FASTER</p>
         </div>
 
         <form onSubmit={enviar} className="nx-vidrio nx-aparecer nx-aparecer-2 mx-auto w-full max-w-sm rounded-3xl p-7 md:p-8">
+          <Logo className="nx-entrada-logo" />
           <h1 className="font-display text-2xl font-semibold tracking-tight">{configurar ? 'Bienvenido' : 'Entrar'}</h1>
-          <p className="mt-1 mb-6 text-sm text-white/60">
+          <p className="mt-1 mb-6 text-sm text-neutral-500">
             {configurar ? 'Crea tu cuenta de dueño. Después podrás agregar a tu equipo.' : 'Usa el correo y la contraseña que te dio el dueño.'}
           </p>
           <div className="flex flex-col gap-4">
@@ -68,7 +72,7 @@ export function Entrar({ configurar, alEntrar }: { configurar: boolean; alEntrar
                 <input className="nx-input" type="password" autoComplete="off" value={f.clave} onChange={(e) => setF({ ...f, clave: e.target.value })} required />
               </CampoNx>
             )}
-            {error && <p role="alert" className="rounded-xl border border-red-400/30 bg-red-500/15 px-3 py-2 text-sm text-red-100">{error}</p>}
+            {error && <p role="alert" className="rounded-xl border border-red-400/30 bg-red-500/15 px-3 py-2 text-sm text-red-800">{error}</p>}
             <button type="submit" disabled={cargando} className="nx-boton mt-2">
               {cargando ? 'Entrando…' : configurar ? 'Crear cuenta y entrar' : 'Entrar'}
             </button>

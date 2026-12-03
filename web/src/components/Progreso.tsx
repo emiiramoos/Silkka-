@@ -14,12 +14,12 @@ export function Progreso({ estado, envio, agente = false }: { estado: Estado; en
       return <li key={nombre} className={cx('flex min-w-0 items-center', i < ultimo && 'flex-1')} aria-current={i === actual ? 'step' : undefined}>
         <div className="flex flex-col items-center gap-1.5">
           <span className={cx('grid size-8 place-items-center rounded-full text-sm font-bold',
-            falla ? estado === 'no_aprobada' ? 'bg-red-500 text-white' : 'bg-neutral-500 text-white' :
+            falla ? estado === 'no_aprobada' ? 'bg-red-500 text-white' : 'bg-tinta text-white' :
             hecho ? i === ultimo ? 'bg-emerald-700 text-white' : 'bg-tinta text-white' :
-            aqui ? 'bg-acento text-tinta ring-4 ring-acento/25' : 'bg-neutral-200 text-neutral-500')}>
+            aqui ? 'bg-acento text-white ring-4 ring-acento/25' : 'bg-neutral-200 text-neutral-500')}>
             {falla ? <X className="size-4" /> : hecho ? <Check className="size-4" /> : i + 1}
           </span>
-          <span className={cx('text-xs whitespace-nowrap', i === actual ? 'font-semibold text-tinta' : 'text-neutral-600')}>{falla ? estado === 'error' ? 'Error' : 'No aprobada' : nombre}</span>
+          <span className={cx('text-xs whitespace-nowrap', i === actual ? 'font-semibold text-neutral-900' : 'text-neutral-600')}>{falla ? estado === 'error' ? 'Error' : 'No aprobada' : nombre}</span>
         </div>
         {i < ultimo && <span className={cx('mx-1 mb-5 h-0.5 flex-1 rounded sm:mx-2', i < actual ? 'bg-tinta' : 'bg-neutral-200')} />}
       </li>;

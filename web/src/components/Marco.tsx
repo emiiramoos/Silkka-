@@ -1,3 +1,4 @@
+import { Ambiente, Logo, SelectorTema } from './Tema.tsx';
 import { SelectorEmpresa, useEmpresa } from '../empresa.tsx';
 import { Buscador } from './Buscador.tsx';
 import type { ReactNode } from 'react';
@@ -27,20 +28,21 @@ export function Marco({ children }: { children: ReactNode }) {
     location.href = '/';
   };
   return (
-    <div className="min-h-dvh md:pl-64">
+    <div className="nx-app min-h-dvh md:pl-64">
+      <Ambiente />
       {/* Barra lateral (computadora) */}
-      <aside className="fixed inset-y-0 left-0 hidden w-64 flex-col bg-tinta text-white md:flex">
+      <aside className="nx-lateral fixed inset-y-0 left-0 z-40 hidden w-64 flex-col md:flex">
         <Link to="/" className="flex items-center gap-3 px-6 pt-7 pb-6">
           <div className="leading-tight">
-            <img src="/marca/nexuz-oscuro.png" alt="NEXUZ" className="h-7 w-auto" />
-            <div className="mt-2 text-xs text-neutral-400">Cotizaciones</div>
+            <Logo className="h-8" />
+            <div className="mt-3 text-xs text-neutral-500">Tu espacio de trabajo</div>
           </div>
         </Link>
         <div className="px-4">
           <div className="mb-4"><SelectorEmpresa /></div>
           <Link
             to="/cotizaciones/nueva"
-            className="mb-5 flex min-h-11 items-center justify-center gap-2 rounded-xl bg-acento font-semibold text-tinta hover:bg-[#25b1ff]"
+            className="nx-accion mb-5 flex min-h-11 items-center justify-center gap-2 rounded-xl bg-acento font-semibold text-white hover:bg-acento-oscuro"
           >
             <Plus className="size-4" /> Nueva cotización
           </Link>
@@ -54,7 +56,7 @@ export function Marco({ children }: { children: ReactNode }) {
               className={({ isActive }) =>
                 cx(
                   'flex min-h-11 items-center gap-3 rounded-xl px-3 text-[15px] transition-colors',
-                  activo(a, isActive) ? 'bg-white/10 font-medium text-white' : 'text-neutral-400 hover:bg-white/5 hover:text-white',
+                  activo(a, isActive) ? 'nx-nav-activa font-medium' : 'text-neutral-500 hover:bg-neutral-100',
                 )
               }
             >
@@ -68,31 +70,31 @@ export function Marco({ children }: { children: ReactNode }) {
             <div className="truncate text-sm font-medium">{yo.nombre}</div>
             <div className="text-xs text-neutral-400">{yo.rol === 'dueno' ? 'Dueño' : 'Equipo'}</div>
           </div>
-          <button onClick={salir} className="flex min-h-10 w-full cursor-pointer items-center gap-2 rounded-xl px-2 text-sm text-neutral-400 hover:bg-white/5 hover:text-white">
+          <button onClick={salir} className="flex min-h-10 w-full cursor-pointer items-center gap-2 rounded-xl px-2 text-sm text-neutral-400 hover:bg-superficie/5 hover:text-neutral-900">
             <LogOut className="size-4" /> Cerrar sesión
           </button>
         </div>
-        <div className="px-6 pb-5 whitespace-nowrap font-tecnica text-[9px] tracking-[0.16em] text-neutral-500">MOVE SMARTER, GROW FASTER</div>
+        <div className="px-6 pb-5 whitespace-nowrap font-tecnica text-[8px] tracking-[0.1em] text-neutral-500">MOVE SMARTER, GROW FASTER</div>
       </aside>
 
       {/* Encabezado (celular) */}
-      <header className="sticky top-0 z-30 flex items-center justify-between bg-tinta px-4 py-3 text-white md:hidden">
+      <header className="nx-cabecera sticky top-0 z-30 flex items-center justify-between px-4 py-3 md:hidden">
         <Link to="/" className="flex items-center gap-2">
-          <img src="/marca/nexuz-oscuro.png" alt="NEXUZ" className="h-5 w-auto" />
+          <Logo className="h-5" />
         </Link>
-        <div className="mx-2 flex-1"><SelectorEmpresa /></div>
+        <div className="mx-2 min-w-0 flex-1"><SelectorEmpresa /></div>
         <button onClick={salir} aria-label="Cerrar sesión" className="grid size-10 place-items-center rounded-lg text-neutral-400">
           <LogOut className="size-5" />
         </button>
       </header>
 
-      <div className="relative z-40 mx-auto max-w-7xl px-4 pt-4 md:px-8"><Buscador superior /></div>
-      <main className="mx-auto max-w-7xl px-4 pt-5 pb-[calc(var(--alto-barra)+env(safe-area-inset-bottom)+24px)] md:px-8 md:pt-8 md:pb-12">{children}</main>
+      <div className="nx-barra relative z-30 mx-auto flex max-w-7xl items-center gap-3 px-4 pt-4 md:px-8"><div className="min-w-0 flex-1"><Buscador superior /></div><SelectorTema /></div>
+      <main key={pathname} className="nx-pagina mx-auto max-w-7xl px-4 pt-5 pb-[calc(var(--alto-barra)+env(safe-area-inset-bottom)+24px)] md:px-8 md:pt-8 md:pb-12">{children}</main>
 
-      {/* Navegación inferior (celular): 5 destinos iguales, "Nueva" incluido */}
+      {/* Navegación flotante: todas las secciones y acción Nueva destacada. */}
       <nav
         aria-label="Principal"
-        className="fixed inset-x-0 bottom-0 z-30 grid h-[calc(var(--alto-barra)+env(safe-area-inset-bottom))] grid-flow-col auto-cols-fr gap-1 border-t border-neutral-200 bg-white px-1 pt-1 pb-[calc(env(safe-area-inset-bottom)+4px)] md:hidden"
+        className="nx-nav-movil fixed inset-x-0 bottom-0 z-30 grid h-[calc(var(--alto-barra)+env(safe-area-inset-bottom))] grid-flow-col auto-cols-fr gap-1 border-t border-neutral-200 bg-superficie px-1 pt-1 pb-[calc(env(safe-area-inset-bottom)+4px)] md:hidden"
       >
         {[...NAV.slice(0, 2), { a: '/cotizaciones/nueva', t: 'Nueva', i: Plus, fin: true }, ...nav.slice(2)].map(({ a, t, i: I, fin }) => (
           <NavLink
@@ -107,7 +109,7 @@ export function Marco({ children }: { children: ReactNode }) {
             }
           >
             {a === '/cotizaciones/nueva' ? (
-              <span className="grid size-6 place-items-center rounded-md bg-acento text-tinta">
+              <span className="nx-nueva grid size-6 place-items-center rounded-md bg-acento text-white">
                 <I className="size-4.5" />
               </span>
             ) : (

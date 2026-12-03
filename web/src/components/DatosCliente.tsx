@@ -21,7 +21,7 @@ export function DatosCliente({ cliente: c, cambiar, errores = {} }: { cliente: C
 export function ClienteLectura({ cliente: c, bloqueado = false }: { cliente: ClienteEntrada & { id?: number }; bloqueado?: boolean }) {
   return <div className="space-y-2 text-sm [overflow-wrap:anywhere]">
     <p className="font-semibold">{c.nombre}</p><p>{c.empresaEvento}</p><p>{c.telefono} {c.correo}</p>
-    {c.requiereFactura && <div className="rounded-lg bg-acento-claro p-3"><div className="mb-2 flex flex-wrap items-center gap-2"><span className="rounded-full bg-white px-2 py-0.5 text-xs font-semibold text-acento-texto">Factura</span><b>{c.rfc}</b></div><p>Razón social: {c.razonSocial}</p><p>Régimen: {c.regimenFiscal} · {REGIMENES[c.regimenFiscal]}</p><p>Código postal fiscal: {c.cpFiscal}</p><p>Uso de CFDI: {c.usoCfdi} · {USOS_CFDI[c.usoCfdi]}</p><p>{c.correoFacturacion}</p></div>}
+    {c.requiereFactura && <div className="rounded-lg bg-acento-claro p-3"><div className="mb-2 flex flex-wrap items-center gap-2"><span className="rounded-full bg-superficie px-2 py-0.5 text-xs font-semibold text-acento-texto">Factura</span><b>{c.rfc}</b></div><p>Razón social: {c.razonSocial}</p><p>Régimen: {c.regimenFiscal} · {REGIMENES[c.regimenFiscal]}</p><p>Código postal fiscal: {c.cpFiscal}</p><p>Uso de CFDI: {c.usoCfdi} · {USOS_CFDI[c.usoCfdi]}</p><p>{c.correoFacturacion}</p></div>}
     {bloqueado && <p className="rounded-lg bg-neutral-100 p-3"><Lock className="mr-1 inline size-4" />Los datos del cliente no se pueden cambiar. Si hay un error, marca esta cotización como Error y crea una nueva.</p>}
     {!bloqueado && c.id && <Link className={claseEnlace} to={`/clientes/${c.id}`}>Editar datos del cliente</Link>}
   </div>;

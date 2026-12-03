@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../api.ts';
 import { useEmpresa } from '../empresa.tsx';
-import { Boton, claseInput, cx } from './ui.tsx';
+import { Boton, Cargando, claseInput, cx } from './ui.tsx';
 
 import { normalizar, coincideFolio } from '../../../src/shared/busqueda.ts';
 export function Resaltado({ texto, q }: { texto: string; q: string }) {
@@ -100,9 +100,9 @@ export function Buscador({ superior = false }: { superior?: boolean }) {
         if (e.key === 'Enter' && filas[activo]) { e.preventDefault(); abrir(filas[activo]!); }
       }} />
     {abierto && q.trim() && <div id={superior ? 'busqueda-superior' : 'busqueda-inicio'} role="listbox" aria-label="Resultados de búsqueda"
-      className="absolute inset-x-0 top-full z-40 mt-2 max-h-[65vh] overflow-auto rounded-xl border border-neutral-200 bg-white p-3 shadow-lg">
+      className="absolute inset-x-0 top-full z-40 mt-2 max-h-[65vh] overflow-auto rounded-xl border border-neutral-200 bg-superficie p-3 shadow-lg">
       {error && <p role="alert">{error}</p>}
-      {!datos && !error && <p>Buscando…</p>}
+      {!datos && !error && <Cargando texto="Buscando coincidencias" />}
       {datos && !filas.length && <p>No encontramos coincidencias.</p>}
       {datos && GRUPOS.map(([grupo, etiqueta]) => <section key={grupo} aria-label={etiqueta}>
         <h3 className="my-2 font-sans text-sm font-semibold">{etiqueta} ({datos.totales[grupo]})</h3>

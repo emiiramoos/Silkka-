@@ -115,7 +115,7 @@ export function Cotizaciones() {
                 <h2 className="flex items-center gap-2 font-sans text-sm font-semibold">
                   <span className={cx('size-2.5 rounded-full', col.punto)} />
                   {col.titulo}
-                  <span className="rounded-full bg-white px-2 text-xs font-medium text-neutral-600">{items.length}</span>
+                  <span className="rounded-full bg-superficie px-2 text-xs font-medium text-neutral-600">{items.length}</span>
                 </h2>
                 {items.length > 0 && <span className="text-xs text-neutral-500 tabular-nums">{pesos(suma)}</span>}
               </header>
@@ -151,7 +151,7 @@ export function Cotizaciones() {
             </button>
           )}
         </div>
-        <div className="flex rounded-xl border border-neutral-300 bg-white p-1" role="group" aria-label="Cómo ver las cotizaciones">
+        <div className="flex rounded-xl border border-neutral-300 bg-superficie p-1" role="group" aria-label="Cómo ver las cotizaciones">
           {(
             [
               ['lista', 'Lista', List],
@@ -195,7 +195,7 @@ function Chip({ activo, onClick, children }: { activo: boolean; onClick: () => v
       aria-pressed={activo}
       className={cx(
         'flex min-h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border px-3 text-sm whitespace-nowrap',
-        activo ? 'border-tinta bg-tinta text-white' : 'border-neutral-300 bg-white text-neutral-700 hover:border-neutral-400',
+        activo ? 'border-tinta bg-tinta text-white' : 'border-neutral-300 bg-superficie text-neutral-700 hover:border-neutral-400',
       )}
     >
       {children}
@@ -207,7 +207,7 @@ const nombreCliente = (c: FilaCot) => c.clienteEmpresa || c.clienteNombre;
 
 function TarjetaCot({ c }: { c: FilaCot }) {
   return (
-    <Link to={`/cotizaciones/${c.id}`} className="block rounded-lg border border-neutral-200 bg-white p-3 transition hover:border-acento">
+    <Link to={`/cotizaciones/${c.id}`} className="nx-tarjeta block rounded-2xl border border-neutral-200 bg-superficie p-3 transition hover:border-acento">
       <div className="line-clamp-2 text-sm font-semibold leading-snug">{c.titulo || nombreCliente(c)}</div>
       {c.titulo && c.titulo !== nombreCliente(c) ? (
         <div className="truncate text-xs text-neutral-500">{nombreCliente(c)}</div>
@@ -219,7 +219,7 @@ function TarjetaCot({ c }: { c: FilaCot }) {
       {c.requiereFactura ? <span className="ml-2 text-xs text-acento-texto">Factura</span> : null}
       <div className="mt-2 font-display text-lg font-bold tabular-nums">{pesos(c.total)}</div>
       <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-neutral-500">
-        <span className="tabular-nums">{c.piezas} piezas</span>·<span className="whitespace-nowrap">{c.folio}</span>
+        <span className="tabular-nums">{c.piezas} piezas</span>·<span className="nx-tecnica whitespace-nowrap">{c.folio}</span>
         {c.origen === 'whatsapp' && (
           <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-1.5 py-0.5 font-medium text-emerald-800">
             <MessageCircle className="size-3" /> WhatsApp
@@ -237,7 +237,7 @@ function TarjetaCot({ c }: { c: FilaCot }) {
 function Lista({ filas }: { filas: FilaCot[] }) {
   return (
     <>
-      <div className="hidden overflow-x-auto rounded-xl border border-neutral-200 bg-white md:block">
+      <div className="hidden overflow-x-auto rounded-xl border border-neutral-200 bg-superficie md:block">
         <table className="w-full text-sm">
           <thead className="bg-neutral-50 text-left text-xs text-neutral-500">
             <tr>
@@ -277,7 +277,7 @@ function Lista({ filas }: { filas: FilaCot[] }) {
       <ul className="flex flex-col gap-2 md:hidden">
         {filas.map((c) => (
           <li key={c.id}>
-            <Link to={`/cotizaciones/${c.id}`} className="flex items-center gap-3 rounded-xl border border-neutral-200 bg-white p-3 active:bg-neutral-50">
+            <Link to={`/cotizaciones/${c.id}`} className="nx-tarjeta flex items-center gap-3 rounded-2xl border border-neutral-200 bg-superficie p-3 active:bg-neutral-50">
               <div className="min-w-0 flex-1">
                 <div className="truncate font-semibold">{c.titulo || nombreCliente(c)}</div><p className="text-xs text-neutral-500">Creó: {c.creadoNombre}</p>
                 <div className="truncate text-xs text-neutral-500">

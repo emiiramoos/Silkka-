@@ -7,10 +7,9 @@ export const cx = (...c: (string | false | null | undefined)[]) => c.filter(Bool
 
 type Variante = 'primario' | 'secundario' | 'peligro' | 'exito' | 'fantasma' | 'oscuro';
 const VAR: Record<Variante, string> = {
-  // Texto oscuro sobre el azul de marca: blanco sobre #00a3ff no se lee bien (2.7:1)
-  primario: 'bg-acento text-tinta hover:bg-[#25b1ff] border-acento font-semibold',
-  secundario: 'bg-white text-neutral-900 border-neutral-300 hover:bg-neutral-50',
-  peligro: 'bg-white text-red-700 border-red-200 hover:bg-red-50',
+  primario: 'nx-accion bg-acento text-white hover:bg-acento-oscuro border-acento font-semibold',
+  secundario: 'bg-superficie text-neutral-900 border-neutral-300 hover:bg-neutral-50',
+  peligro: 'bg-superficie text-red-700 border-red-200 hover:bg-red-50',
   exito: 'bg-emerald-700 text-white border-emerald-700 hover:bg-emerald-800',
   fantasma: 'bg-transparent border-transparent text-neutral-600 hover:bg-neutral-200/60',
   oscuro: 'bg-tinta text-white border-tinta hover:bg-neutral-800',
@@ -30,7 +29,7 @@ export function Boton({
       {...p}
       disabled={p.disabled || cargando}
       className={cx(
-        'inline-flex items-center justify-center gap-2 rounded-xl border font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer whitespace-nowrap',
+        'nx-control inline-flex items-center justify-center gap-2 rounded-full border font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer whitespace-nowrap',
         grande ? 'min-h-12 px-5 text-base' : 'min-h-10 px-4 text-sm',
         VAR[variante],
         className,
@@ -59,7 +58,7 @@ export function Campo({ etiqueta, ayuda, error, children, className }: { etiquet
 }
 
 export const claseInput =
-  'w-full min-w-0 min-h-11 rounded-xl border border-neutral-300 bg-white px-3 py-2 text-[16px] outline-none focus:border-acento focus:ring-2 focus:ring-acento/20 placeholder:text-neutral-400 aria-[invalid=true]:border-red-400 aria-[invalid=true]:ring-red-100';
+  'w-full min-w-0 min-h-11 rounded-xl border border-neutral-300 bg-superficie px-3 py-2 text-[16px] outline-none focus:border-acento focus:ring-2 focus:ring-acento/20 placeholder:text-neutral-400 aria-[invalid=true]:border-red-400 aria-[invalid=true]:ring-red-100';
 
 const COLOR_ESTADO: Record<Estado, string> = {
   espera:'bg-amber-100 text-amber-800 ring-amber-200', aprobada:'bg-emerald-100 text-emerald-800 ring-emerald-200',
@@ -70,7 +69,7 @@ export const PUNTO_ESTADO: Record<Estado, string> = { espera:'bg-amber-500', apr
 export function EstadoEtiqueta({ estado, grande }: { estado: Estado; grande?: boolean }) {
   return (
     <span
-      title={ESTADO_INFO[estado].ayuda}
+      data-estado={estado} title={ESTADO_INFO[estado].ayuda}
       className={cx('inline-flex items-center gap-1.5 rounded-full ring-1 font-medium whitespace-nowrap', grande ? 'px-3 py-1 text-sm' : 'px-2.5 py-0.5 text-xs', COLOR_ESTADO[estado])}
     >
       <span className={cx('size-1.5 rounded-full', PUNTO_ESTADO[estado])} />
@@ -81,7 +80,7 @@ export function EstadoEtiqueta({ estado, grande }: { estado: Estado; grande?: bo
 
 export function Tarjeta({ titulo, accion, children, className }: { titulo?: ReactNode; accion?: ReactNode; children: ReactNode; className?: string }) {
   return (
-    <section className={cx('min-w-0 rounded-xl border border-neutral-200 bg-white p-4 md:p-5', className)}>
+    <section className={cx('nx-tarjeta min-w-0 rounded-3xl border border-neutral-200 bg-superficie p-5 md:p-6', className)}>
       {(titulo || accion) && (
         <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
           {titulo && <h2 className="font-sans text-base font-semibold">{titulo}</h2>}
@@ -111,16 +110,16 @@ export const claseEnlace = 'font-medium text-acento-texto hover:underline underl
 
 export function Cargando({ texto = 'Cargando…' }: { texto?: string }) {
   return (
-    <div className="flex items-center justify-center gap-2 py-16 text-neutral-500">
-      <Loader2 className="size-5 animate-spin" />
-      {texto}
+    <div className="nx-esqueleto" role="status" aria-label={texto}>
+      <span className="sr-only">{texto}</span>
+      <div /><div /><div />
     </div>
   );
 }
 
 export function Vacio({ icono, titulo, texto, accion }: { icono: ReactNode; titulo: string; texto?: string; accion?: ReactNode }) {
   return (
-    <div className="flex flex-col items-center gap-2 rounded-xl border border-dashed border-neutral-300 bg-white/60 px-4 py-8 text-center md:py-10">
+    <div className="flex flex-col items-center gap-2 rounded-xl border border-dashed border-neutral-300 bg-superficie/60 px-4 py-8 text-center md:py-10">
       <div className="grid size-8 place-items-center rounded-full bg-neutral-100 text-neutral-500 [&>svg]:size-4">{icono}</div>
       <h3 className="font-sans text-base font-semibold">{titulo}</h3>
       {texto && <p className="max-w-sm text-sm text-neutral-500">{texto}</p>}
@@ -132,7 +131,7 @@ export function Vacio({ icono, titulo, texto, accion }: { icono: ReactNode; titu
 /** Pantalla de error con salida: nunca dejamos a nadie viendo un "Cargando…" para siempre. */
 export function ErrorCarga({ texto, reintentar }: { texto: string; reintentar?: () => void }) {
   return (
-    <div className="mx-auto flex max-w-md flex-col items-center gap-3 rounded-xl border border-red-200 bg-white px-6 py-10 text-center">
+    <div className="mx-auto flex max-w-md flex-col items-center gap-3 rounded-xl border border-red-200 bg-superficie px-6 py-10 text-center">
       <div className="grid size-10 place-items-center rounded-full bg-red-50 text-red-700">
         <AlertCircle className="size-5" />
       </div>
@@ -209,7 +208,7 @@ export function ProveedorAvisos({ children }: { children: ReactNode }) {
             key={a.id}
             className={cx(
               'pointer-events-auto flex max-w-md items-center gap-2 rounded-xl px-4 py-3 text-sm text-white shadow-lg',
-              a.tipo === 'ok' ? 'bg-tinta' : 'bg-red-600',
+              a.tipo === 'ok' ? 'nx-aviso-ok bg-tinta' : 'bg-red-600',
             )}
           >
             {a.tipo === 'ok' ? <CheckCircle2 className="size-4 text-acento" /> : <AlertCircle className="size-4" />}

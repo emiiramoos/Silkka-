@@ -9,6 +9,7 @@ import '@fontsource/sora/700.css';
 import '@fontsource/orbitron/500.css';
 import '@fontsource/orbitron/600.css';
 import './index.css';
+import { ProveedorTema } from './components/Tema.tsx';
 import { api } from './api.ts';
 import { Cargando, ErrorCarga, ProveedorAvisos } from './components/ui.tsx';
 import { Marco } from './components/Marco.tsx';
@@ -98,10 +99,10 @@ function Rutas() {
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <BrowserRouter>
+    <ProveedorTema><BrowserRouter>
       <ProveedorAvisos>
         <App />
       </ProveedorAvisos>
-    </BrowserRouter>
+    </BrowserRouter></ProveedorTema>
   </StrictMode>,
 );

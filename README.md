@@ -246,3 +246,18 @@ docs/           requisitos y plan del cotizador automático
 La base de datos es un archivo SQLite (`data/silkka.db`). En el hosting debe vivir en un **disco persistente**.
 
 En el hosting, la cookie de sesión siempre va con `Secure` (solo HTTPS). Si el servidor está detrás de un proxy (Railway, Cloudflare), pon `TRUST_PROXY=1` en `.env` para que el límite de intentos use la IP real.
+
+## Publicar en Railway
+
+El proyecto ya trae `Dockerfile` y `railway.json`. Railway arma la imagen sola (con Chromium para los PDF).
+
+1. Crea tu cuenta en railway.com e inicia sesión con GitHub. La tarjeta se pone **ahí**, en *Billing*, nunca se comparte.
+2. *New Project* → *Deploy from GitHub repo* → elige este repositorio y la rama que vas a usar.
+3. En el servicio, *Settings* → *Volumes* (o clic derecho → *Attach volume*): monta un volumen en **`/data`**.
+   Ahí vive la base de datos; sin volumen se borra todo en cada actualización.
+4. *Variables*: copia las de `.env.example` y llena al menos `CLAVE_INSTALACION`, `AUTOMATION_TOKEN`
+   y los datos del negocio (`SILKKA_*`). `DB_PATH=/data/silkka.db` y `TRUST_PROXY=1` ya vienen en el Dockerfile.
+5. *Settings* → *Networking* → *Generate Domain* para tener la dirección (luego puedes poner un dominio propio, p. ej. crm.silkka.com.mx).
+6. Abre la dirección, crea la cuenta del dueño con la `CLAVE_INSTALACION` y desde *Equipo* da de alta a tu equipo.
+
+Cada vez que se sube un cambio a esa rama, Railway vuelve a publicar solo, y los datos del volumen se conservan.

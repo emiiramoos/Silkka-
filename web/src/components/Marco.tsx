@@ -38,7 +38,6 @@ export function Marco({ children }: { children: ReactNode }) {
         <Link to="/" className="flex items-center gap-3 px-6 pt-7 pb-6">
           <div className="leading-tight">
             <Logo className="h-8" />
-            <div className="mt-3 text-xs text-neutral-500">Tu espacio de trabajo</div>
           </div>
         </Link>
         <div className="px-4">

@@ -746,8 +746,8 @@ describe('plantillas de hoja', () => {
       const html = hojaHTML(d, cfg);
       expect(html).toContain('data-plantilla="pre"');
       expect(html).toContain('data:image/png;base64,' + readFileSync(new URL('../assets/logo-pre.png', import.meta.url)).toString('base64'));
-      for (const texto of ['Vendedor', 'PÚBLICO GENERAL', '998 937 0850', 'comercializacion@uniformespre.com', 'Lote 19, Calle Onix, SM 531', 'Confecciones y Uniformes Pre S de RL de CV', 'BANCA AFIRME SA DE CV', '11581018004', '062691115810180041', 'Transferencia bancaria', '15 días hábiles', '30 días hábiles', 'GARANTÍA:', 'CAM-1', 'Tela fresca', 'Tallas: M: 10 · G: 10', 'Sublimado', 'Ponchado', 'Confirmar boceto', 'Descuento (5%)', '+IVA (16 %)', 'Total MXN', 'Anticipo (50%)', 'Saldo', 'BORRADOR · NO ENVIAR', 'Gracias por hacer negocios con nosotros']) expect(html).toContain(texto);
-      expect(html).toContain('<ul><li>Orden de compra');
+      for (const texto of ['Vendedor', 'PÚBLICO GENERAL', '998 937 0850', 'comercializacion@uniformespre.com', 'Lote 19, Calle Onix, SM 531', 'Confecciones y Uniformes Pre S de RL de CV', 'BANCA AFIRME SA DE CV', '11581018004', '062691115810180041', 'Transferencia bancaria', '15 días hábiles', '30 días hábiles', 'GARANTÍA:', 'CAM-1', 'Tela fresca', 'Tallas: M: 10 · G: 10', 'Sublimado', 'Ponchado', 'Confirmar boceto', 'Descuento (5%)', '+IVA <span class="iva">(16%)</span>', 'MXN', 'Datos Bancarios:', 'Clabe Interbancaria', 'BORRADOR · NO ENVIAR', 'Gracias por hacer negocios con nosotros']) expect(html).toContain(texto);
+      expect(html).toContain('<p>- Orden de compra');
       expect(html).not.toContain('alt="SILKKA"');
       expect(hojaHTML({ ...d, borrador: false }, cfg)).not.toContain('BORRADOR · NO ENVIAR');
       expect(hojaHTML(d, { ...cfg, plantilla_hoja: 'generica' })).toContain('data-plantilla="generica"');

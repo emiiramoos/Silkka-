@@ -55,6 +55,40 @@ export function SelectorTema() {
 export function Logo({ className = '' }: { className?: string }) {
   return <span className={`nx-logo ${className}`}><img className="nx-logo-oscuro" src="/marca/nexuz-oscuro.png" alt="NEXUZ" /><img className="nx-logo-claro" src="/marca/nexuz-claro.png" alt="NEXUZ" /></span>;
 }
+/** La X de NEXUZ en vector (nítida a cualquier tamaño) con animación: se arma al entrar, la recorre un brillo y respira. */
+export function XNexuz({ className = '', animada = true }: { className?: string; animada?: boolean }) {
+  const izquierda = 'M7 8H71L189 126L71 244H7L125 126Z';
+  const arriba = 'M252 8H316L201.5 122.5L169.5 90.5Z';
+  const abajo = 'M252 244H316L201.5 129.5L169.5 161.5Z';
+  return (
+    <svg viewBox="0 0 324 252" role="img" aria-label="NEXUZ" className={`nx-xv ${animada ? 'nx-xv-animada' : ''} ${className}`}>
+      <defs>
+        <linearGradient id="nx-xv-relleno" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stopColor="#3d3dff" /><stop offset=".55" stopColor="#2323ff" /><stop offset="1" stopColor="#1a1ae6" />
+        </linearGradient>
+        <linearGradient id="nx-xv-brillo" x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0" stopColor="#fff" stopOpacity="0" /><stop offset=".5" stopColor="#fff" stopOpacity=".75" /><stop offset="1" stopColor="#fff" stopOpacity="0" />
+        </linearGradient>
+        <clipPath id="nx-xv-forma"><path d={izquierda} /><path d={arriba} /><path d={abajo} /></clipPath>
+      </defs>
+      <g fill="url(#nx-xv-relleno)">
+        <path className="nx-xv-izq" d={izquierda} />
+        <path className="nx-xv-arr" d={arriba} />
+        <path className="nx-xv-abj" d={abajo} />
+      </g>
+      <g clipPath="url(#nx-xv-forma)"><rect className="nx-xv-luz" x="-260" y="-40" width="90" height="340" fill="url(#nx-xv-brillo)" transform="rotate(20 162 126)" /></g>
+    </svg>
+  );
+}
+/** Slogan con letras que aparecen una por una y un brillo que lo recorre. */
+export function Slogan({ className = '' }: { className?: string }) {
+  const texto = 'MOVE SMARTER, GROW FASTER';
+  return (
+    <p className={`nx-slogan font-tecnica ${className}`} aria-label={texto}>
+      {texto.split('').map((l, i) => <span key={i} aria-hidden style={{ animationDelay: `${0.9 + i * 0.045}s` }}>{l === ' ' ? '\u00a0' : l}</span>)}
+    </p>
+  );
+}
 export function Ambiente() {
   return <div className="nx-ambiente" aria-hidden><div className="nx-lineas" /><div className="nx-orbe nx-orbe-1" /><div className="nx-orbe nx-orbe-2" /><div className="nx-orbe nx-orbe-3" /></div>;
 }

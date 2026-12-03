@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { Logo, SelectorTema } from '../components/Tema.tsx';
+import { SelectorTema, Slogan, XNexuz } from '../components/Tema.tsx';
 import { api } from '../api.ts';
 
 function CampoNx({ etiqueta, ayuda, children }: { etiqueta: string; ayuda?: string; children: React.ReactNode }) {
@@ -41,16 +41,14 @@ export function Entrar({ configurar, alEntrar }: { configurar: boolean; alEntrar
         <div className="nx-orbe nx-orbe-3" />
       </div>
 
-      <div className="mx-auto grid min-h-dvh max-w-6xl items-center gap-10 px-6 py-10 md:grid-cols-2 md:gap-16">
+      <div className="mx-auto grid min-h-dvh max-w-6xl items-center gap-10 px-6 pb-10 pt-24 md:grid-cols-2 md:py-10 md:gap-16">
         {/* Marca: solo la X y el slogan */}
         <div className="nx-marca-entrada nx-aparecer flex flex-col items-center text-center">
-          <img src="/marca/x.png" alt="NEXUZ" className="nx-x h-24 w-auto md:h-56" />
-          <Logo className="mt-6 h-10 md:h-14" />
-          <p className="mt-6 font-tecnica text-[11px] tracking-[0.35em] text-neutral-600 md:mt-10 md:text-sm">MOVE SMARTER, GROW FASTER</p>
+          <XNexuz className="h-28 w-auto md:h-64" />
+          <Slogan className="mt-7 text-[11px] tracking-[0.35em] md:mt-12 md:text-sm" />
         </div>
 
         <form onSubmit={enviar} className="nx-vidrio nx-aparecer nx-aparecer-2 mx-auto w-full max-w-sm rounded-3xl p-7 md:p-8">
-          <Logo className="nx-entrada-logo" />
           <h1 className="font-display text-2xl font-semibold tracking-tight">{configurar ? 'Bienvenido' : 'Entrar'}</h1>
           <p className="mt-1 mb-6 text-sm text-neutral-500">
             {configurar ? 'Crea tu cuenta de dueño. Después podrás agregar a tu equipo.' : 'Usa el correo y la contraseña que te dio el dueño.'}

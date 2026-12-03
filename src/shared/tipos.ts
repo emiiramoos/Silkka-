@@ -28,6 +28,7 @@ const pct = z
 export const productoSchema = z.object({
   id: z.string().min(1),
   nombre: z.string().trim().min(1, 'Escribe el nombre del producto'),
+  sku: z.string().trim().optional(),
   descripcion: z.string().default(''),
   tecnicas: z.array(z.string().trim().min(1)).default([]),
   cantidad: z.number().int().min(1, 'La cantidad debe ser al menos 1').max(100_000, 'Cantidad demasiado grande'),

@@ -128,7 +128,10 @@ export function crearApp(db: DB) {
     const esperado = process.env.AUTOMATION_TOKEN ?? '';
     const m = /^Bearer (.+)$/.exec(c.req.header('authorization') ?? '');
     if (!esperado || !m || !iguales(m[1]!, esperado)) return c.json({ error: 'No autorizado' }, 401);
-    const d = cotizacionAutomaticaSchema.parse(await c.req.json());
+    const entrada = await c.req.json();
+    const d = cotizacionAutomaticaSchema.parse(entrada);
+    const emp = empresa(db, d.empresa);
+    if (entrada.contenido.entrega === undefined && emp.entrega_defecto) d.contenido.entrega = emp.entrega_defecto;
     const r = cot.crearCotizacion(db, { ...d, origen: 'whatsapp' }, null);
     const actual = cot.obtenerCotizacion(db, r.id);
     return c.json({ id: r.id, folio: r.folio, estado: actual.estado, envio: actual.envio, duplicada: r.duplicada }, r.duplicada ? 200 : 201);
@@ -190,10 +193,11 @@ export function crearApp(db: DB) {
     const datos = {
       folio: elegida.prefijo_folio + '-0000',
       fecha: new Date().toISOString(),
+      atiende: c.get('usuario').nombre,
       cliente: clienteSchema.parse({ nombre: 'Cliente de ejemplo' }),
       contenido: {
         productos: [{ id: 'p', nombre: 'Producto de ejemplo', descripcion: '', tecnicas: [], cantidad: 10, precioUnitario: 10000 }],
-        cargos: [], descuentoPct: 0, anticipoPct: 50, entrega: '10 días hábiles', notasCliente: '',
+        cargos: [], descuentoPct: 0, anticipoPct: 50, entrega: elegida.entrega_defecto || '10 días hábiles', notasCliente: '',
       },
     };
     return c.html(hojaHTML(datos, configEmpresa(db, elegida.id)));
@@ -292,7 +296,10 @@ export function crearApp(db: DB) {
     );
   });
   app.post('/api/cotizaciones', async (c) => {
-    const d = nuevaCotizacionSchema.parse(await c.req.json());
+    const entrada = await c.req.json();
+    const d = nuevaCotizacionSchema.parse(entrada);
+    const emp = db.prepare('SELECT entrega_defecto FROM empresas WHERE id=?').get(c.get('empresaId')) as { entrega_defecto: string };
+    if (entrada.contenido.entrega === undefined && emp.entrega_defecto) d.contenido.entrega = emp.entrega_defecto;
     return c.json(cot.crearCotizacion(db, {...d,empresa:(db.prepare('SELECT clave FROM empresas WHERE id=?').get(c.get('empresaId')) as {clave:string}).clave}, c.get('usuario')), 201);
   });
   app.get('/api/cotizaciones/:id', (c) => c.json(cot.obtenerCotizacion(db, idParam(c))));

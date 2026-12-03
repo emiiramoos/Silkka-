@@ -29,6 +29,11 @@ export interface Empresa {
   clabe: string;
   tarjeta: string;
   metodos: string;
+  razon_social: string;
+  terminos: string;
+  etiqueta_atiende: string;
+  plantilla_hoja: 'silkka' | 'pre' | 'generica';
+  entrega_defecto: string;
   vigencia_dias: number;
   logo: string;
 }
@@ -65,11 +70,15 @@ export function configEmpresa(db: DB, id: number): ConfigHoja {
   let logo = e.logo;
   if (logo && logo !== 'silkka') {
     const tipo = logo.endsWith('.png') ? 'png' : 'jpeg';
-    const imagen = readFileSync(join(carpetaDatos(db), logo)).toString('base64');
+    const imagen = readFileSync(logo === 'assets/logo-pre.png' ? new URL('../../assets/logo-pre.png', import.meta.url) : join(carpetaDatos(db), logo)).toString('base64');
     logo = `data:image/${tipo};base64,${imagen}`;
   }
   return {
     ...config(),
+    razon_social: e.razon_social,
+    terminos: e.terminos,
+    etiqueta_atiende: e.etiqueta_atiende,
+    plantilla_hoja: e.plantilla_hoja,
     nombre: e.nombre,
     logo,
     acc: e.color,
@@ -92,6 +101,11 @@ export function configEmpresa(db: DB, id: number): ConfigHoja {
 
 const texto = z.string().trim().max(2000);
 const empresaSchema = z.object({
+  razon_social: texto.optional(),
+  terminos: z.string().max(12000).optional(),
+  etiqueta_atiende: texto.optional(),
+  plantilla_hoja: z.enum(['silkka', 'pre', 'generica']).optional(),
+  entrega_defecto: texto.optional(),
   nombre: texto.min(1, 'Escribe el nombre de la empresa'),
   color: z.string().regex(/^#[0-9a-f]{6}$/i, 'Escribe un color hexadecimal'),
   tel: texto,

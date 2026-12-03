@@ -17,7 +17,7 @@ const TECNICAS = ['Bordado', 'Sublimado', 'Serigrafía', 'DTF', 'Vinil textil', 
 const CARGOS_RAPIDOS = ['Ponchado', 'Pantalla', 'Diseño', 'Urgencia', 'Envío'];
 const nuevoId = () => Math.random().toString(36).slice(2, 9);
 
-interface ProdForm { id: string; nombre: string; descripcion: string; tecnicas: string[]; precio: string; cantidad: string; tallas?: Record<string, number> }
+interface ProdForm { sku?: string; id: string; nombre: string; descripcion: string; tecnicas: string[]; precio: string; cantidad: string; tallas?: Record<string, number> }
 interface CargoForm { id: string; nombre: string; monto: string }
 
 const prodVacio = (): ProdForm => ({ id: nuevoId(), nombre: '', descripcion: '', tecnicas: [], precio: '', cantidad: '' });
@@ -71,7 +71,7 @@ export function EditorCotizacion() {
   const [descuento, setDescuento] = useState('');
   // Se conserva el anticipo guardado (la automatización puede mandar otro distinto de 50 %)
   const [anticipo, setAnticipo] = useState('50');
-  const [entrega, setEntrega] = useState('10 a 15 días hábiles');
+  const [entrega, setEntrega] = useState(empresa.entrega_defecto || '10 a 15 días hábiles');
   const [notas, setNotas] = useState('');
   const [atiende, setAtiende] = useState(yo.nombre);
   const [esAgente, setEsAgente] = useState(false);
@@ -93,7 +93,7 @@ export function EditorCotizacion() {
         if (c.publicoGeneral) setModo('publico');
         setProductos(
           c.contenido.productos.map((p) => ({
-            id: p.id, nombre: p.nombre, descripcion: p.descripcion, tecnicas: p.tecnicas, precio: aPesosTexto(p.precioUnitario), cantidad: String(p.cantidad), tallas: p.tallas,
+            sku: p.sku, id: p.id, nombre: p.nombre, descripcion: p.descripcion, tecnicas: p.tecnicas, precio: aPesosTexto(p.precioUnitario), cantidad: String(p.cantidad), tallas: p.tallas,
           })),
         );
         setCargos(c.contenido.cargos.map((x) => ({ id: x.id, nombre: x.nombre, monto: aPesosTexto(x.monto) })));
@@ -131,6 +131,7 @@ export function EditorCotizacion() {
     () => ({
       productos: productos.map((p) => ({
         id: p.id,
+        ...(p.sku ? { sku: p.sku } : {}),
         nombre: p.nombre.trim(),
         descripcion: p.descripcion.trim(),
         tecnicas: p.tecnicas,
@@ -229,7 +230,7 @@ export function EditorCotizacion() {
     <TituloPagina sub="Paso 1 de 3">¿Para qué empresa?</TituloPagina>
     <div className="grid gap-4 sm:grid-cols-2">{empresas.map(e => <Boton key={e.clave} grande
       className="min-h-28 justify-start" variante={empresaElegida === e.clave ? 'primario' : 'secundario'}
-      aria-pressed={empresaElegida === e.clave} onClick={() => setEmpresaElegida(e.clave)}>
+      aria-pressed={empresaElegida === e.clave} onClick={() => { setEmpresaElegida(e.clave); setEntrega(e.entrega_defecto || '10 a 15 días hábiles'); }}>
       <span className="size-4 rounded-full" style={{ backgroundColor: e.color }} />{e.nombre}
     </Boton>)}</div>
     <Boton variante="primario" onClick={() => {

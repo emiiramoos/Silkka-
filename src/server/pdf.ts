@@ -36,6 +36,7 @@ export async function htmlAPdf(html: string): Promise<Buffer> {
     // manteniendo el ancho completo. Si se pasa más, fluye a una segunda hoja.
     await page.evaluate(() => {
       const s = document.querySelector<HTMLElement>('.sheet')!;
+      if (s.dataset.plantilla) return;
       const alto = s.scrollHeight;
       if (alto <= 1056 || alto > 1056 * 1.25) return;
       let z = 1056 / alto;

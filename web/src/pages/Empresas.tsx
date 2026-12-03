@@ -6,6 +6,7 @@ import { Boton, Campo, ErrorCarga, Tarjeta, TituloPagina, claseInput, useAviso }
 import { VistaHoja } from './DetalleCotizacion.tsx';
 
 const CAMPOS = {
+  razon_social: 'Razón social bancaria', etiqueta_atiende: 'Etiqueta de quien atiende', entrega_defecto: 'Entrega por defecto',
   nombre: 'Nombre', color: 'Color de marca', tel: 'Teléfono', mail: 'Correo', web: 'Sitio web', dir: 'Dirección',
   fb: 'Facebook', ig: 'Instagram', tt: 'TikTok', titular: 'Titular', banco: 'Banco', cuenta: 'Cuenta', clabe: 'CLABE',
   tarjeta: 'Tarjeta', metodos: 'Métodos de pago', vigencia_dias: 'Vigencia en días',
@@ -30,7 +31,7 @@ function EditarEmpresa({ empresa, recargar }: { empresa: Empresa; recargar: () =
     setOcupado(true);
     try {
       const body = Object.fromEntries(Object.keys(CAMPOS).map(k => [k, datos[k as keyof typeof CAMPOS]]));
-      await api(`/empresas/${empresa.clave}`, { metodo: 'PUT', body: { ...body, logo: datos.logo } });
+      await api(`/empresas/${empresa.clave}`, { metodo: 'PUT', body: { ...body, terminos: datos.terminos, plantilla_hoja: datos.plantilla_hoja, logo: datos.logo } });
       await recargar(); setVersion(v => v + 1); avisar('Datos guardados. La vista previa está actualizada.');
     } catch (e) { avisar((e as Error).message, 'error'); }
     finally { setOcupado(false); }
@@ -43,6 +44,12 @@ function EditarEmpresa({ empresa, recargar }: { empresa: Empresa; recargar: () =
           return <Campo key={clave} etiqueta={etiqueta}><input className={claseInput} type={clave === 'color' ? 'color' : clave === 'vigencia_dias' ? 'number' : 'text'}
             value={datos[clave]} min={1} max={365} onChange={e => setDatos({ ...datos, [clave]: clave === 'vigencia_dias' ? Number(e.target.value) : e.target.value })} /></Campo>;
         })}
+        <Campo etiqueta="Plantilla de hoja"><select className={claseInput} value={datos.plantilla_hoja} onChange={e => setDatos({ ...datos, plantilla_hoja: e.target.value as Empresa['plantilla_hoja'] })}>
+          <option value="silkka">SILKKA</option><option value="pre">Uniformes PRE</option><option value="generica">Genérica</option>
+        </select></Campo>
+        <Campo etiqueta="Términos" ayuda="Una línea por viñeta; inicia con - para una subviñeta. {vig} y {ant} toman la vigencia y el anticipo.">
+          <textarea className={claseInput} rows={12} value={datos.terminos} onChange={e => setDatos({ ...datos, terminos: e.target.value })} />
+        </Campo>
         <Campo etiqueta="Logo PNG o JPG" ayuda="Máximo 1 MB. Se conserva en la carpeta de datos.">
           <input type="file" accept="image/png,image/jpeg" onChange={async e => {
             const archivo = e.target.files?.[0];

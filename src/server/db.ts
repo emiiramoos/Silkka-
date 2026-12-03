@@ -1,5 +1,6 @@
 import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync } from 'node:fs';
+import { TERMINOS_PRE } from './pre.ts';
 import { config } from './hoja.ts';
 import { normalizar, coincideFolio } from '../shared/busqueda.ts';
 import { dirname } from 'node:path';
@@ -193,7 +194,25 @@ export function migrar(db: DB) {
       db.prepare(`INSERT OR IGNORE INTO empresas(id,clave,nombre,prefijo_folio,color,tel,mail,web,dir,fb,ig,tt,titular,banco,cuenta,clabe,tarjeta,metodos,vigencia_dias,logo)
         VALUES(1,'silkka','SILKKA','SLK',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'silkka')`)
         .run(cfg.acc, cfg.tel, cfg.mail, cfg.web, cfg.dir, cfg.fb, cfg.ig, cfg.tt, cfg.tit, cfg.ban, cfg.cta, cfg.clabe, cfg.tar, cfg.met, cfg.vig);
-      db.exec(`INSERT OR IGNORE INTO empresas(clave,nombre,prefijo_folio,color) VALUES('pre','Uniformes PRE','PRE','#1f2a6b');`);
+      db.exec(`INSERT OR IGNORE INTO empresas(clave,nombre,prefijo_folio,color) VALUES('pre','Uniformes PRE','PRE','#0B1F6B');`);
+      const columnasEmpresa = db.prepare('PRAGMA table_info(empresas)').all().map(c => c.name);
+      // Inicialización única: los campos que el dueño vacíe después permanecen vacíos.
+      if (!columnasEmpresa.includes('plantilla_hoja')) {
+        for (const campo of ['razon_social', 'terminos', 'etiqueta_atiende', 'entrega_defecto'])
+          db.exec(`ALTER TABLE empresas ADD COLUMN ${campo} TEXT NOT NULL DEFAULT ''`);
+        db.exec("ALTER TABLE empresas ADD COLUMN plantilla_hoja TEXT NOT NULL DEFAULT 'generica' CHECK(plantilla_hoja IN ('silkka','pre','generica'))");
+        db.prepare("UPDATE empresas SET plantilla_hoja='silkka', etiqueta_atiende='Atiende', terminos=? WHERE clave='silkka'").run(cfg.terminos);
+        db.exec("UPDATE empresas SET plantilla_hoja='pre', etiqueta_atiende='Vendedor' WHERE clave='pre'");
+        const iniciales = {
+          tel: '998 937 0850', mail: 'comercializacion@uniformespre.com', web: 'uniformespre.com',
+          dir: 'Lote 19, Calle Onix, SM 531', razon_social: 'Confecciones y Uniformes Pre S de RL de CV',
+          banco: 'BANCA AFIRME SA DE CV', cuenta: '11581018004', clabe: '062691115810180041',
+          metodos: 'Transferencia bancaria', logo: 'assets/logo-pre.png', color: '#0B1F6B',
+          terminos: TERMINOS_PRE, entrega_defecto: '30 días hábiles',
+        };
+        for (const [campo, valor] of Object.entries(iniciales))
+          db.prepare(`UPDATE empresas SET ${campo}=? WHERE clave='pre' AND trim(${campo})=''`).run(valor);
+      }
       for (const tabla of ['clientes','cotizaciones']) {
         const columnas = db.prepare(`PRAGMA table_info(${tabla})`).all() as { name: string }[];
         if (!columnas.some(c => c.name === 'empresa_id'))

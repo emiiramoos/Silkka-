@@ -1,6 +1,15 @@
 import { useState, type FormEvent } from 'react';
 import { api } from '../api.ts';
-import { Boton, Campo, claseInput } from '../components/ui.tsx';
+
+function CampoNx({ etiqueta, ayuda, children }: { etiqueta: string; ayuda?: string; children: React.ReactNode }) {
+  return (
+    <label className="block">
+      <span className="mb-1.5 block text-sm font-medium text-white/80">{etiqueta}</span>
+      {children}
+      {ayuda && <span className="mt-1.5 block text-xs text-white/50">{ayuda}</span>}
+    </label>
+  );
+}
 
 export function Entrar({ configurar, alEntrar }: { configurar: boolean; alEntrar: () => void }) {
   const [f, setF] = useState({ nombre: '', email: '', password: '', clave: '' });
@@ -22,43 +31,47 @@ export function Entrar({ configurar, alEntrar }: { configurar: boolean; alEntrar
   };
 
   return (
-    <div className="grid min-h-dvh md:grid-cols-2">
-      <div className="hidden flex-col justify-between bg-tinta p-12 text-white md:flex">
-        <img src="/marca/nexuz-oscuro.png" alt="NEXUZ" className="h-12 w-auto self-start" />
-        <div>
-          <h1 className="font-display text-5xl font-bold leading-tight">Todas tus cotizaciones, en un solo lugar.</h1>
-          <p className="mt-4 max-w-md text-neutral-400">Revisa, aprueba y da seguimiento a cada cotización con tu equipo.</p>
-        </div>
-        <div className="font-tecnica text-sm tracking-[0.3em] text-white/80">MOVE SMARTER, GROW FASTER</div>
+    <div className="nx-fondo relative isolate min-h-dvh overflow-hidden text-white">
+      <div aria-hidden className="nx-lineas absolute inset-0 -z-10" />
+      <div aria-hidden className="absolute inset-0 -z-10">
+        <div className="nx-orbe nx-orbe-1" />
+        <div className="nx-orbe nx-orbe-2" />
+        <div className="nx-orbe nx-orbe-3" />
       </div>
-      <div className="flex items-center justify-center p-6">
-        <form onSubmit={enviar} className="w-full max-w-sm">
-          <img src="/marca/nexuz-claro.png" alt="NEXUZ" className="mb-8 h-9 w-auto md:hidden" />
-          <h2 className="font-display text-3xl font-bold">{configurar ? 'Bienvenido' : 'Entrar'}</h2>
-          <p className="mt-1 mb-6 text-neutral-500">
+
+      <div className="mx-auto grid min-h-dvh max-w-6xl items-center gap-10 px-6 py-10 md:grid-cols-2 md:gap-16">
+        {/* Marca: solo la X y el slogan */}
+        <div className="nx-aparecer flex flex-col items-center text-center">
+          <img src="/marca/x.png" alt="NEXUZ" className="nx-x h-24 w-auto md:h-56" />
+          <p className="mt-6 font-tecnica text-[11px] tracking-[0.35em] text-white/85 md:mt-10 md:text-sm">MOVE SMARTER, GROW FASTER</p>
+        </div>
+
+        <form onSubmit={enviar} className="nx-vidrio nx-aparecer nx-aparecer-2 mx-auto w-full max-w-sm rounded-3xl p-7 md:p-8">
+          <h1 className="font-display text-2xl font-semibold tracking-tight">{configurar ? 'Bienvenido' : 'Entrar'}</h1>
+          <p className="mt-1 mb-6 text-sm text-white/60">
             {configurar ? 'Crea tu cuenta de dueño. Después podrás agregar a tu equipo.' : 'Usa el correo y la contraseña que te dio el dueño.'}
           </p>
           <div className="flex flex-col gap-4">
             {configurar && (
-              <Campo etiqueta="Tu nombre">
-                <input className={claseInput} value={f.nombre} onChange={(e) => setF({ ...f, nombre: e.target.value })} required autoFocus />
-              </Campo>
+              <CampoNx etiqueta="Tu nombre">
+                <input className="nx-input" value={f.nombre} onChange={(e) => setF({ ...f, nombre: e.target.value })} required autoFocus />
+              </CampoNx>
             )}
-            <Campo etiqueta="Correo">
-              <input className={claseInput} type="email" autoComplete="email" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} required autoFocus={!configurar} />
-            </Campo>
-            <Campo etiqueta="Contraseña" ayuda={configurar ? 'Mínimo 8 caracteres' : undefined}>
-              <input className={claseInput} type="password" autoComplete={configurar ? 'new-password' : 'current-password'} value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} required />
-            </Campo>
+            <CampoNx etiqueta="Correo">
+              <input className="nx-input" type="email" autoComplete="email" placeholder="tu@correo.com" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} required autoFocus={!configurar} />
+            </CampoNx>
+            <CampoNx etiqueta="Contraseña" ayuda={configurar ? 'Mínimo 8 caracteres' : undefined}>
+              <input className="nx-input" type="password" autoComplete={configurar ? 'new-password' : 'current-password'} value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} required />
+            </CampoNx>
             {configurar && (
-              <Campo etiqueta="Clave de instalación" ayuda="Está en el archivo .env del servidor (CLAVE_INSTALACION). Solo se pide esta vez.">
-                <input className={claseInput} type="password" autoComplete="off" value={f.clave} onChange={(e) => setF({ ...f, clave: e.target.value })} required />
-              </Campo>
+              <CampoNx etiqueta="Clave de instalación" ayuda="Es la CLAVE_INSTALACION del servidor. Solo se pide esta vez.">
+                <input className="nx-input" type="password" autoComplete="off" value={f.clave} onChange={(e) => setF({ ...f, clave: e.target.value })} required />
+              </CampoNx>
             )}
-            {error && <p className="rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
-            <Boton variante="oscuro" grande type="submit" cargando={cargando} className="mt-2 w-full">
-              {configurar ? 'Crear cuenta y entrar' : 'Entrar'}
-            </Boton>
+            {error && <p role="alert" className="rounded-xl border border-red-400/30 bg-red-500/15 px-3 py-2 text-sm text-red-100">{error}</p>}
+            <button type="submit" disabled={cargando} className="nx-boton mt-2">
+              {cargando ? 'Entrando…' : configurar ? 'Crear cuenta y entrar' : 'Entrar'}
+            </button>
           </div>
         </form>
       </div>

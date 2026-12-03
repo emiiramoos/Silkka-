@@ -22,6 +22,11 @@ export interface Empresa {
   clabe: string;
   tarjeta: string;
   metodos: string;
+  razon_social: string;
+  terminos: string;
+  etiqueta_atiende: string;
+  plantilla_hoja: 'silkka' | 'pre' | 'generica';
+  entrega_defecto: string;
   vigencia_dias: number;
 }
 interface ContextoEmpresa {

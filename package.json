@@ -10,7 +10,8 @@
     "start": "tsx src/server/index.ts",
     "demo": "tsx scripts/demo-data.ts",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "hoja:muestra": "node --import tsx scripts/hoja-muestra.ts"
   },
   "engines": {
     "node": ">=22.13"

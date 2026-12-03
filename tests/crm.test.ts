@@ -1,10 +1,11 @@
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { crearUsuario } from '../src/server/auth.ts';
-import { empresa, editarEmpresa } from '../src/server/empresas.ts';
+import { empresa, editarEmpresa, configEmpresa } from '../src/server/empresas.ts';
 import { DatabaseSync } from 'node:sqlite';
 import { mkdtempSync, rmSync, readFileSync } from 'node:fs';
-import { config } from '../src/server/hoja.ts';
+import { createHash } from 'node:crypto';
+import { config, hojaHTML } from '../src/server/hoja.ts';
 import { crearCotizacion } from '../src/server/cotizaciones.ts';
 import { clienteSchema } from '../src/shared/tipos.ts';
 import { describe, expect, it, beforeEach, vi } from 'vitest';
@@ -620,6 +621,19 @@ describe('flujo de aprobación', () => {
     expect((await respuesta.text()).includes('Banco cambiado')).toBe(true);
   });
 
+  it('aplica entrega y anticipo de PRE solo a cotizaciones nuevas sin valores explícitos', async () => {
+    const { entrega, anticipoPct, ...sinDefectos } = contenido();
+    const nuevaPre = { ...nueva, empresa: 'pre', contenido: sinDefectos };
+    const a = (await pedir('equipo', 'POST', '/api/cotizaciones', nuevaPre)).json;
+    const detalle = (await pedir('equipo', 'GET', `/api/cotizaciones/${a.id}?empresa=pre`)).json;
+    expect(detalle.contenido.entrega).toBe('30 días hábiles');
+    expect(detalle.contenido.anticipoPct).toBe(50);
+    const b = (await pedir('equipo', 'POST', '/api/cotizaciones', { ...nuevaPre, contenido: { ...sinDefectos, entrega: 'Una semana', anticipoPct: 0 } })).json;
+    const explicita = (await pedir('equipo', 'GET', `/api/cotizaciones/${b.id}?empresa=pre`)).json;
+    expect(explicita.contenido.entrega).toBe('Una semana');
+    expect(explicita.contenido.anticipoPct).toBe(0);
+  });
+
   it('sin sesión no se ve nada', async () => {
     expect((await pedir(null, 'GET', '/api/cotizaciones')).status).toBe(401);
   });
@@ -715,5 +729,68 @@ describe('búsqueda por folio', () => {
     folios.sort((a, b) => rangoFolio(a, 'slk-3') - rangoFolio(b, 'slk-3'));
     expect(folios[0]).toBe('SLK-0003');
     expect(rangoFolio('PRE-0003', 'slk-3')).toBe(2);
+  });
+});
+
+
+describe('plantillas de hoja', () => {
+  const datos = () => ({ folio: 'PRE-0001', fecha: '2026-12-03T15:00:00Z', atiende: 'Ana',
+    cliente: clienteSchema.parse({ nombre: 'Público en general' }), contenido: contenido(), borrador: true });
+
+  it('PRE incluye logo incrustado, vendedor, información comercial, tallas y totales', () => {
+    const db = abrirDB(':memory:');
+    try {
+      const cfg = configEmpresa(db, empresa(db, 'pre').id);
+      const d = datos();
+      d.contenido = contenido({ productos: [{ ...contenido().productos[0]!, sku: 'CAM-1', descripcion: 'Tela fresca', tallas: { M: 10, G: 10 } }], cargos: [{ id: 'c', nombre: 'Ponchado', monto: 10000 }], descuentoPct: 5, notasCliente: 'Confirmar boceto' });
+      const html = hojaHTML(d, cfg);
+      expect(html).toContain('data-plantilla="pre"');
+      expect(html).toContain('data:image/png;base64,' + readFileSync(new URL('../assets/logo-pre.png', import.meta.url)).toString('base64'));
+      for (const texto of ['Vendedor', 'PÚBLICO GENERAL', '998 937 0850', 'comercializacion@uniformespre.com', 'Lote 19, Calle Onix, SM 531', 'Confecciones y Uniformes Pre S de RL de CV', 'BANCA AFIRME SA DE CV', '11581018004', '062691115810180041', 'Transferencia bancaria', '15 días hábiles', '30 días hábiles', 'GARANTÍA:', 'CAM-1', 'Tela fresca', 'Tallas: M: 10 · G: 10', 'Sublimado', 'Ponchado', 'Confirmar boceto', 'Descuento (5%)', '+IVA (16 %)', 'Total MXN', 'Anticipo (50%)', 'Saldo', 'BORRADOR · NO ENVIAR', 'Gracias por hacer negocios con nosotros']) expect(html).toContain(texto);
+      expect(html).toContain('<ul><li>Orden de compra');
+      expect(html).not.toContain('alt="SILKKA"');
+      expect(hojaHTML({ ...d, borrador: false }, cfg)).not.toContain('BORRADOR · NO ENVIAR');
+      expect(hojaHTML(d, { ...cfg, plantilla_hoja: 'generica' })).toContain('data-plantilla="generica"');
+    } finally { db.close(); }
+  });
+
+  it('escapa términos y subviñetas y elimina emojis en todas las plantillas', () => {
+    for (const plantilla_hoja of ['pre', 'silkka', 'generica'] as const) {
+      const html = hojaHTML(datos(), { ...config(), plantilla_hoja, terminos: '<script>alert("x")</script> 😀\n- <img src=x onerror=alert(1)> 🧵' });
+      expect(html).toContain('&lt;script&gt;');
+      expect(html).toContain('&lt;img src=x onerror=alert(1)&gt;');
+      expect(html).not.toContain('<script>');
+      expect(html).not.toContain('<img src=x');
+      expect(html).not.toMatch(/[😀🧵]/u);
+    }
+  });
+
+  it('conserva exactamente la salida de SILKKA anterior al cambio', () => {
+    const cfg = { ...config(), tel: '998', ban: 'Banco', tit: 'Titular', cta: '123', clabe: '456', acc: '#00a3ff', mail: '', web: 'silkka.com.mx', dir: '', fb: 'facebook.com/SilkkaPublicidad', ig: '@silkkapublicidadd', tt: '', tar: '', met: 'Transferencia, depósito o efectivo', vig: 15 };
+    const d = { ...datos(), folio: 'SLK-0001', cliente: clienteSchema.parse({ nombre: 'Cliente' }), contenido: contenidoSchema.parse({ productos: [{ id: 'p', nombre: 'Jersey', descripcion: 'Tela', tecnicas: ['Bordado'], cantidad: 20, precioUnitario: 35000 }], cargos: [{ id: 'c', nombre: 'Envío', monto: 10000 }], descuentoPct: 5 }) };
+    // SHA-256 de la salida obtenida con hoja.ts original, antes de modificarlo.
+    expect(createHash('sha256').update(hojaHTML(d, cfg)).digest('hex')).toBe('d94a028abcfa60e94c13629d89263f9e29457e51d08b5ab7a52a639e17e36e57');
+    const { plantilla_hoja, razon_social, etiqueta_atiende, ...historica } = cfg;
+    expect(hojaHTML(d, historica as ReturnType<typeof config>)).toBe(hojaHTML(d, cfg));
+  });
+
+  it('migra sin sobrescribir datos existentes y conserva las ediciones al reiniciar', () => {
+    const db = abrirDB(':memory:');
+    try {
+      // Recrea la tabla de empresas con las columnas anteriores a esta migración.
+      for (const campo of ['razon_social', 'terminos', 'etiqueta_atiende', 'entrega_defecto', 'plantilla_hoja']) db.exec(`ALTER TABLE empresas DROP COLUMN ${campo}`);
+      db.exec("UPDATE empresas SET tel='Personalizado', banco='', logo='', color='#123456' WHERE clave='pre'");
+      migrar(db);
+      const pre = empresa(db, 'pre');
+      expect(pre.tel).toBe('Personalizado');
+      expect(pre.color).toBe('#123456');
+      expect(pre.banco).toBe('BANCA AFIRME SA DE CV');
+      expect(pre.plantilla_hoja).toBe('pre');
+      expect(empresa(db, 'silkka').terminos).toBe(config().terminos);
+      db.exec("UPDATE empresas SET terminos='', logo='', entrega_defecto='20 días' WHERE clave='pre'");
+      const antes = empresa(db, 'pre');
+      migrar(db); migrar(db);
+      expect(empresa(db, 'pre')).toEqual(antes);
+    } finally { db.close(); }
   });
 });

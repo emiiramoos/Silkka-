@@ -52,7 +52,7 @@ export function Equipo() {
                     {m.nombre} {m.id === yo.id && <span className="text-xs text-neutral-500">(tú)</span>}
                   </div>
                   <div className="truncate text-sm text-neutral-500">
-                    {m.email} · {m.rol === 'dueno' ? 'Dueño: puede aprobar' : 'Equipo'}
+                    {m.email} · {m.rol === 'dueno' ? 'Dueño: da visto bueno' : 'Equipo'}
                     {!m.activo && ' · sin acceso'}
                   </div>
                 </div>

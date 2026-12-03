@@ -1,11 +1,14 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, Plus, Trash2, Save, AlertTriangle, Check } from 'lucide-react';
 import { api } from '../api.ts';
 import { useYo } from '../main.tsx';
 import { aCentavos, aTextoPesos, calcularTotales, pesos } from '../../../src/shared/calculo.ts';
 import { Boton, Campo, Cargando, ErrorCarga, Tarjeta, TituloPagina, claseInput, cx, useAviso } from '../components/ui.tsx';
 import type { Cot } from './DetalleCotizacion.tsx';
+
+import { DatosCliente, ClienteLectura, clienteVacio, erroresCliente } from '../components/DatosCliente.tsx';
+import type { ClienteEntrada } from '../../../src/shared/tipos.ts';
 
 const TECNICAS = ['Bordado', 'Sublimado', 'Serigrafía', 'DTF', 'Vinil textil', 'Grabado láser', 'Otro'];
 const CARGOS_RAPIDOS = ['Ponchado', 'Pantalla', 'Diseño', 'Urgencia', 'Envío'];
@@ -29,19 +32,30 @@ function leerPct(v: string): number | null {
 export function EditorCotizacion() {
   const { id } = useParams();
   const editando = !!id;
+  const [params] = useSearchParams();
+  const desde = params.get('desde');
+  const repetir = params.get('repetir');
+  const precliente = params.get('cliente');
+  const fuente = id || desde || repetir;
+  const [modo, setModo] = useState(precliente || repetir ? 'guardado' : 'nuevo');
+  const [clienteId, setClienteId] = useState<number | undefined>();
+  const [guardarCliente, setGuardarCliente] = useState(false);
+  const [busqueda, setBusqueda] = useState('');
+  const [opciones, setOpciones] = useState<(ClienteEntrada & { id:number })[]>([]);
+  const [coincidencia, setCoincidencia] = useState<(ClienteEntrada & { id:number }) | null>(null);
   const ir = useNavigate();
   const yo = useYo();
   const avisar = useAviso();
-  const [listo, setListo] = useState(!editando);
+  const [listo, setListo] = useState(!fuente && !precliente);
   const [errorCarga, setErrorCarga] = useState('');
   const [intento, setIntento] = useState(0);
-  const [estadoPrevio, setEstadoPrevio] = useState<string>('borrador');
+  const [tieneEnviada, setTieneEnviada] = useState(false);
   const [version, setVersion] = useState(0);
   const [guardando, setGuardando] = useState(false);
   const [intentado, setIntentado] = useState(false);
   const [usuarios, setUsuarios] = useState<{ id: number; nombre: string; activo: number }[]>([]);
 
-  const [cliente, setCliente] = useState({ nombre: '', empresaEvento: '', telefono: '', correo: '' });
+  const [cliente, setCliente] = useState<ClienteEntrada>({ ...clienteVacio(), nombre:'' });
   const [productos, setProductos] = useState<ProdForm[]>([prodVacio()]);
   const [cargos, setCargos] = useState<CargoForm[]>([]);
   const [descuento, setDescuento] = useState('');
@@ -54,12 +68,17 @@ export function EditorCotizacion() {
   useEffect(() => {
     let vigente = true;
     api('/usuarios').then((u) => vigente && setUsuarios(u)).catch(() => {});
-    if (!id) return;
+    if (!fuente) {
+      if (precliente) api(`/clientes/${precliente}`).then(c => { if (vigente) { setCliente(c); setClienteId(c.id); setListo(true); } }).catch(e => vigente && setErrorCarga(e.message));
+      return () => { vigente = false; };
+    }
     setErrorCarga('');
-    api<Cot>(`/cotizaciones/${id}`)
+    api<Cot>(`/cotizaciones/${fuente}`)
       .then((c) => {
         if (!vigente) return;
-        setCliente({ nombre: c.cliente.nombre, empresaEvento: c.cliente.empresaEvento, telefono: c.cliente.telefono, correo: c.cliente.correo });
+        setCliente(c.cliente);
+        if (repetir && c.cliente.guardado) { setClienteId(c.cliente.id); setModo('guardado'); api(`/clientes/${c.cliente.id}`).then(cl => vigente && setCliente(cl)).catch(e => vigente && setErrorCarga(e.message)); }
+        else if (repetir) setModo('nuevo');
         setProductos(
           c.contenido.productos.map((p) => ({
             id: p.id, nombre: p.nombre, descripcion: p.descripcion, tecnicas: p.tecnicas, precio: aPesosTexto(p.precioUnitario), cantidad: String(p.cantidad), tallas: p.tallas,
@@ -71,7 +90,7 @@ export function EditorCotizacion() {
         setEntrega(c.contenido.entrega);
         setNotas(c.contenido.notasCliente);
         setAsignado(c.asignadoA);
-        setEstadoPrevio(c.estado);
+        setTieneEnviada(!!c.versionEnviada);
         setVersion(c.version);
         setListo(true);
       })
@@ -79,7 +98,20 @@ export function EditorCotizacion() {
     return () => {
       vigente = false;
     };
-  }, [id, intento]);
+  }, [id, fuente, precliente, repetir, intento]);
+  useEffect(() => {
+    let vigente = true;
+    const timer = setTimeout(() => {
+      if (modo === 'guardado' && !editando) api(`/clientes?q=${encodeURIComponent(busqueda)}`).then(r => vigente && setOpciones(r)).catch(e => vigente && setErrorCarga(e.message));
+      if (modo === 'nuevo' && !editando) api(`/clientes/buscar-telefono?tel=${encodeURIComponent(cliente.telefono)}`).then(r => vigente && setCoincidencia(r)).catch(() => vigente && setCoincidencia(null));
+    },250);
+    return () => { vigente = false; clearTimeout(timer); };
+  }, [modo,busqueda,cliente.telefono,editando]);
+  const elegir = async (id: number) => {
+    try { const c = await api(`/clientes/${id}`); setCliente(c); setClienteId(id); setModo('guardado'); setCoincidencia(null); }
+    catch (e) { avisar((e as Error).message,'error'); }
+  };
+
 
   const descuentoPct = leerPct(descuento);
   const anticipoPct = leerPct(anticipo);
@@ -125,7 +157,8 @@ export function EditorCotizacion() {
     descuento: descuentoPct === null ? 'Un número de 0 a 100, máximo 2 decimales' : '',
     anticipo: anticipoPct === null ? 'Un número de 0 a 100, máximo 2 decimales' : '',
   };
-  const hayErrores =
+  const fiscales = erroresCliente(cliente);
+  const hayErrores = Object.keys(fiscales).length > 0 || (modo === 'guardado' && !clienteId && !editando) ||
     !!err.cliente ||
     err.productos.some((e) => e.nombre || e.precio || e.cantidad || e.tallas) ||
     err.cargos.some((e) => e.nombre || e.monto) ||
@@ -146,14 +179,14 @@ export function EditorCotizacion() {
     }
     setGuardando(true);
     try {
-      const body = { cliente, titulo: cliente.empresaEvento, contenido, asignadoA: asignado };
+      const body = { ...(modo === 'guardado' ? { clienteId } : { cliente, guardarCliente: modo === 'nuevo' && guardarCliente }), publicoGeneral:modo === 'publico', titulo: cliente.empresaEvento, contenido, asignadoA: asignado, ...(desde ? { reemplazaA:Number(desde) } : {}) };
       if (editando) {
-        await api(`/cotizaciones/${id}`, { metodo: 'PUT', body: { ...body, version } });
-        avisar('Cambios guardados. Regresó a "Por revisar".');
+        await api(`/cotizaciones/${id}`, { metodo: 'PUT', body: { contenido, asignadoA:asignado, version } });
+        avisar('Cambios guardados. Regresó a "Falta visto bueno".');
         ir(`/cotizaciones/${id}`);
       } else {
         const r = await api<{ id: number; folio: string }>('/cotizaciones', { body });
-        avisar(`Cotización ${r.folio} creada. Ahora debe aprobarla el dueño.`);
+        avisar(`Cotización ${r.folio} creada. Ahora el dueño debe dar visto bueno.`);
         ir(`/cotizaciones/${r.id}`);
       }
     } catch (e) {
@@ -178,12 +211,12 @@ export function EditorCotizacion() {
         {editando ? 'Editar cotización' : 'Nueva cotización'}
       </TituloPagina>
 
-      {editando && estadoPrevio !== 'borrador' && (
+      {editando && (
         <div className="flex items-start gap-3 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
           <AlertTriangle className="mt-0.5 size-5 shrink-0" />
           <span>
-            Al guardar, esta cotización regresa a <b>Por revisar</b> y el dueño tendrá que aprobarla otra vez.
-            {estadoPrevio === 'enviada' && ' El cliente conserva la versión que ya recibió hasta que le mandes la nueva.'}
+            Al guardar, esta cotización regresa a <b>Falta visto bueno</b> y el dueño tendrá que dar visto bueno otra vez.
+            {tieneEnviada && ' El cliente conserva la versión que ya recibió hasta que le mandes la nueva.'}
           </span>
         </div>
       )}
@@ -191,20 +224,20 @@ export function EditorCotizacion() {
       <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_340px]">
         <div className="flex min-w-0 flex-col gap-5">
           <Tarjeta titulo="1. Cliente">
-            <div className="grid gap-4 sm:grid-cols-2">
-              <Campo etiqueta="Nombre *" error={ver(err.cliente)}>
-                <input className={claseInput} aria-invalid={!!ver(err.cliente)} value={cliente.nombre} onChange={(e) => setCliente({ ...cliente, nombre: e.target.value })} placeholder="Ej. Andrea Pech" />
-              </Campo>
-              <Campo etiqueta="Empresa o evento">
-                <input className={claseInput} value={cliente.empresaEvento} onChange={(e) => setCliente({ ...cliente, empresaEvento: e.target.value })} placeholder="Ej. Liga Cancún de Fútbol" />
-              </Campo>
-              <Campo etiqueta="WhatsApp" ayuda="10 dígitos. Sirve para encontrar al cliente después.">
-                <input className={claseInput} inputMode="tel" value={cliente.telefono} onChange={(e) => setCliente({ ...cliente, telefono: e.target.value })} placeholder="998 123 4567" />
-              </Campo>
-              <Campo etiqueta="Correo">
-                <input className={claseInput} type="email" value={cliente.correo} onChange={(e) => setCliente({ ...cliente, correo: e.target.value })} />
-              </Campo>
-            </div>
+            {editando ? <ClienteLectura cliente={cliente} bloqueado /> : <div className="space-y-4">
+              <div className="flex flex-wrap gap-2">{[['guardado','Cliente guardado'],['nuevo','Cliente nuevo'],['publico','Público en general']].map(([valor,texto]) => <Boton key={valor} variante={modo === valor ? 'primario' : 'secundario'} onClick={() => { setModo(valor); setClienteId(undefined); setCliente({ ...clienteVacio(), nombre:valor === 'publico' ? 'Público en general' : '' }); }}>{texto}</Boton>)}</div>
+              {modo === 'guardado' && <>
+                <Campo etiqueta="Buscar cliente guardado"><input className={claseInput} value={busqueda} onChange={e => setBusqueda(e.target.value)} placeholder="Nombre, empresa, WhatsApp o RFC" /></Campo>
+                <select aria-label="Elegir cliente" className={claseInput} value={clienteId ?? ''} onChange={e => elegir(Number(e.target.value))}><option value="" disabled>Elige un cliente</option>{clienteId && !opciones.some(c => c.id === clienteId) && <option value={clienteId}>{cliente.nombre}</option>}{opciones.map(c => <option key={c.id} value={c.id}>{c.nombre} · {c.telefono}</option>)}</select>
+                {clienteId && <ClienteLectura cliente={{ ...cliente,id:clienteId }} />}
+              </>}
+              {modo === 'nuevo' && <>
+                <DatosCliente cliente={cliente} cambiar={setCliente} errores={intentado ? fiscales : {}} />
+                <label className="flex items-center gap-2"><input type="checkbox" checked={guardarCliente} onChange={e => setGuardarCliente(e.target.checked)} />Guardar cliente para futuras compras</label>
+                {coincidencia && <div className="rounded-xl bg-amber-50 p-3">Este WhatsApp ya es de {coincidencia.nombre}. ¿Usar ese cliente? <Boton onClick={() => elegir(coincidencia.id)}>Usar ese cliente</Boton></div>}
+              </>}
+              {modo === 'publico' && <p className="text-sm text-neutral-600">Esta venta no se guarda en Clientes.</p>}
+            </div>}
           </Tarjeta>
 
           <Tarjeta titulo="2. Productos">
@@ -241,6 +274,7 @@ export function EditorCotizacion() {
                           <span className="font-semibold tabular-nums">{pesos(precio * (Number(p.cantidad) || 0))}</span>
                         </div>
                       </div>
+                      <div className="grid grid-cols-3 gap-2">{Array.from(new Set(['CH','M','G','XG',...Object.keys(p.tallas ?? {})])).map(talla => <Campo key={talla} etiqueta={`Talla ${talla}`}><input className={claseInput} type="number" min="0" step="1" value={p.tallas?.[talla] ?? ''} onChange={ev => setP(i,{ tallas:{ ...p.tallas,[talla]:Math.max(0,Math.floor(Number(ev.target.value))) } })} /></Campo>)}</div>
                       {p.tallas && sumaTallas(p) > 0 && (
                         <div className={cx('rounded-lg px-3 py-2 text-sm', e.tallas ? 'bg-red-50 text-red-800' : 'bg-neutral-50 text-neutral-600')}>
                           <span className="font-medium">Tallas:</span> {Object.entries(p.tallas).filter(([, n]) => n).map(([k, n]) => `${k} ${n}`).join(' · ')}
@@ -375,7 +409,7 @@ export function EditorCotizacion() {
             <Boton variante="primario" grande className="mt-4 w-full" icono={<Save className="size-4" />} cargando={guardando} onClick={guardar}>
               {textoBoton}
             </Boton>
-            {!editando && <p className="mt-2 text-center text-xs text-neutral-500">Se guarda como "Por revisar" hasta que el dueño la apruebe.</p>}
+            {!editando && <p className="mt-2 text-center text-xs text-neutral-500">Se guarda como "Falta visto bueno" hasta que el dueño la apruebe.</p>}
           </Tarjeta>
         </div>
       </div>

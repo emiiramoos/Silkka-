@@ -2,7 +2,7 @@ import type { DB } from './db.ts';
 import { siguienteFolio, transaccion } from './db.ts';
 import { calcularTotales } from '../shared/calculo.ts';
 import type { ClienteEntrada, Contenido, Estado, Origen } from '../shared/tipos.ts';
-import { ESTADO_INFO } from '../shared/tipos.ts';
+import { clienteSchema, pagoSchema, type PagoEntrada, type Envio } from '../shared/tipos.ts';
 import { config, type ConfigHoja } from './hoja.ts';
 
 export class ErrorNegocio extends Error {
@@ -24,6 +24,9 @@ interface FilaCot {
   cliente_id: number;
   titulo: string;
   estado: Estado;
+  envio: Envio;
+  motivo: string;
+  reemplaza_a: number | null;
   origen: Origen;
   referencia_externa: string | null;
   diseno_url: string | null;
@@ -58,30 +61,44 @@ function evento(db: DB, cotId: number, tipo: string, mensaje: string, usuarioId:
   db.prepare('INSERT INTO eventos (cotizacion_id, tipo, mensaje, usuario_id) VALUES (?,?,?,?)').run(cotId, tipo, mensaje, usuarioId);
 }
 
-/** Busca al cliente por teléfono (si hay) o lo crea. Actualiza datos vacíos. */
-function obtenerCliente(db: DB, c: ClienteEntrada): number {
-  const tel = c.telefono.replace(/\D/g, '');
-  if (tel) {
-    const filas = db.prepare('SELECT id, telefono FROM clientes').all() as { id: number; telefono: string }[];
-    const ex = filas.find((f) => f.telefono.replace(/\D/g, '').slice(-10) === tel.slice(-10));
-    if (ex) {
-      db.prepare(
-        `UPDATE clientes SET nombre = ?, empresa_evento = CASE WHEN ? <> '' THEN ? ELSE empresa_evento END,
-         correo = CASE WHEN ? <> '' THEN ? ELSE correo END WHERE id = ?`,
-      ).run(c.nombre, c.empresaEvento, c.empresaEvento, c.correo, c.correo, ex.id);
-      return ex.id;
-    }
+const CAMPOS_CLIENTE = `id, nombre, empresa_evento AS empresaEvento, telefono, correo, guardado,
+  requiere_factura AS requiereFactura, rfc, razon_social AS razonSocial, regimen_fiscal AS regimenFiscal,
+  cp_fiscal AS cpFiscal, uso_cfdi AS usoCfdi, correo_facturacion AS correoFacturacion, notas`;
+export function leerCliente(db: DB, id: number) {
+  const c = db.prepare(`SELECT ${CAMPOS_CLIENTE} FROM clientes WHERE id = ?`).get(id) as
+    (ClienteEntrada & { id: number; guardado: number; notas: string }) | undefined;
+  if (!c) throw new ErrorNegocio('No encontramos ese cliente.', 404);
+  return { ...c, requiereFactura: !!c.requiereFactura };
+}
+export function buscarTelefono(db: DB, tel: string) {
+  const digitos = tel.replace(/\D/g, '');
+  if (digitos.length < 10) return null;
+  const filas = db.prepare('SELECT id, telefono FROM clientes WHERE guardado = 1 ORDER BY id').all() as { id: number; telefono: string }[];
+  const encontrado = filas.find(c => c.telefono.replace(/\D/g, '').slice(-10) === digitos.slice(-10));
+  return encontrado ? leerCliente(db, encontrado.id) : null;
+}
+export function guardarFicha(db: DB, entrada: ClienteEntrada, id?: number, guardado = true) {
+  const c = clienteSchema.parse(entrada);
+  const valores = [c.nombre, c.empresaEvento, c.telefono, c.correo, Number(c.requiereFactura), c.rfc, c.razonSocial, c.regimenFiscal, c.cpFiscal, c.usoCfdi, c.correoFacturacion];
+  if (id) {
+    leerCliente(db, id);
+    db.prepare(`UPDATE clientes SET nombre=?, empresa_evento=?, telefono=?, correo=?, requiere_factura=?, rfc=?,
+      razon_social=?, regimen_fiscal=?, cp_fiscal=?, uso_cfdi=?, correo_facturacion=? WHERE id=?`).run(...valores, id);
+    return id;
   }
-  const r = db
-    .prepare('INSERT INTO clientes (nombre, empresa_evento, telefono, correo) VALUES (?,?,?,?)')
-    .run(c.nombre, c.empresaEvento, c.telefono, c.correo);
-  return Number(r.lastInsertRowid);
+  return Number(db.prepare(`INSERT INTO clientes (nombre,empresa_evento,telefono,correo,requiere_factura,rfc,
+    razon_social,regimen_fiscal,cp_fiscal,uso_cfdi,correo_facturacion,guardado) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`).run(...valores, Number(guardado)).lastInsertRowid);
 }
 
 export function crearCotizacion(
   db: DB,
   datos: {
-    cliente: ClienteEntrada;
+    cliente?: Partial<ClienteEntrada> & { nombre: string };
+    clienteId?: number;
+    guardarCliente?: boolean;
+    publicoGeneral?: boolean;
+    reemplazaA?: number;
+    fiscal?: Partial<ClienteEntrada>;
     titulo: string;
     contenido: Contenido;
     asignadoA?: number | null;
@@ -99,7 +116,14 @@ export function crearCotizacion(
         | undefined;
       if (ya) return { id: ya.id, folio: ya.folio, duplicada: true };
     }
-    const clienteId = obtenerCliente(db, datos.cliente);
+    const reemplazada = datos.reemplazaA ? fila(db, datos.reemplazaA) : null;
+    if (reemplazada && reemplazada.estado !== 'error') throw new ErrorNegocio('Solo se puede corregir una cotización marcada como Error.');
+    if (datos.publicoGeneral && (datos.clienteId || datos.guardarCliente)) throw new ErrorNegocio('Público en general no se guarda en Clientes.');
+    const coincidencia = !datos.publicoGeneral && datos.origen === 'whatsapp' && datos.cliente?.telefono ? buscarTelefono(db, datos.cliente.telefono) : null;
+    const elegido = datos.clienteId ? leerCliente(db, datos.clienteId) : coincidencia;
+    if (elegido && !elegido.guardado) throw new ErrorNegocio('Elige un cliente guardado.');
+    const cliente = clienteSchema.parse(elegido ?? (datos.publicoGeneral ? { nombre: 'Público en general' } : { ...datos.cliente, ...datos.fiscal }));
+    const clienteId = elegido?.id ?? guardarFicha(db, cliente, undefined, datos.guardarCliente ?? false);
     const folio = siguienteFolio(db);
     const t = calcularTotales(datos.contenido);
     const r = db
@@ -110,8 +134,8 @@ export function crearCotizacion(
       .run(
         folio,
         clienteId,
-        JSON.stringify(datos.cliente),
-        datos.titulo || datos.cliente.empresaEvento || '',
+        JSON.stringify(cliente),
+        datos.titulo || cliente.empresaEvento || '',
         datos.origen ?? 'manual',
         datos.referenciaExterna ?? null,
         datos.disenoUrl ?? null,
@@ -123,7 +147,12 @@ export function crearCotizacion(
         datos.asignadoA ?? null,
       );
     const id = Number(r.lastInsertRowid);
-    guardarVersion(db, id, 1, datos.cliente, datos.contenido, t.total, usuario?.id ?? null);
+    guardarVersion(db, id, 1, cliente, datos.contenido, t.total, usuario?.id ?? null);
+    db.prepare("UPDATE cotizaciones SET estado='espera', reemplaza_a=? WHERE id=?").run(datos.reemplazaA ?? null, id);
+    if (reemplazada) {
+      evento(db, id, 'correccion', `Reemplaza a ${reemplazada.folio}`, usuario?.id ?? null);
+      evento(db, reemplazada.id, 'correccion', `Corregida en ${folio}`, usuario?.id ?? null);
+    }
     const quien = datos.origen === 'whatsapp' ? 'El agente de WhatsApp' : usuario?.nombre ?? 'Alguien';
     evento(db, id, 'creada', `${quien} creó la cotización ${folio}.`, usuario?.id ?? null);
     return { id, folio, duplicada: false };
@@ -133,64 +162,31 @@ export function crearCotizacion(
 export function actualizarCotizacion(
   db: DB,
   id: number,
-  datos: { cliente: ClienteEntrada; titulo: string; contenido: Contenido; asignadoA?: number | null; version: number },
+  datos: { contenido: Contenido; asignadoA?: number | null; version: number },
   usuarioSesion: Usuario,
 ) {
   return transaccion(db, () => {
     const usuario = usuarioVigente(db, usuarioSesion);
     const c = fila(db, id);
-    if (c.version !== datos.version)
-      throw new ErrorNegocio('Alguien más cambió esta cotización mientras la editabas. Recarga para ver la versión nueva.', 409);
-    if (['ganada', 'perdida', 'rechazada'].includes(c.estado))
-      throw new ErrorNegocio('Esta cotización ya está cerrada. Reábrela para editarla.');
+    if ('cliente' in datos || 'clienteId' in datos || 'folio' in datos) throw new ErrorNegocio('No se pueden cambiar el folio ni los datos del cliente.');
+    if (c.version !== datos.version) throw new ErrorNegocio('La cotización cambió. Recarga la versión nueva.', 409);
+    if (c.estado !== 'espera') throw new ErrorNegocio('Solo se editan cotizaciones En espera.', 409);
     const t = calcularTotales(datos.contenido);
-    db.prepare(
-      `UPDATE clientes SET nombre = ?, empresa_evento = ?, telefono = ?, correo = ? WHERE id = ?`,
-    ).run(datos.cliente.nombre, datos.cliente.empresaEvento, datos.cliente.telefono, datos.cliente.correo, c.cliente_id);
-    const vuelveARevision = c.estado !== 'borrador';
-    const clienteTiene = c.version_enviada && c.version_enviada !== c.version + 1 ? c.version_enviada : null;
-    db.prepare(
-      `UPDATE cotizaciones SET titulo = ?, cliente_datos = ?, contenido = ?, total = ?, piezas = ?, version = version + 1,
-       estado = 'borrador', version_aprobada = NULL, asignado_a = ?, actualizado = datetime('now') WHERE id = ?`,
-    ).run(
-      datos.titulo,
-      JSON.stringify(datos.cliente),
-      JSON.stringify(datos.contenido),
-      t.total,
-      t.piezas,
-      datos.asignadoA === undefined ? c.asignado_a : datos.asignadoA,
-      id,
-    );
-    guardarVersion(db, id, c.version + 1, datos.cliente, datos.contenido, t.total, usuario.id);
-    evento(
-      db,
-      id,
-      'editada',
-      `${usuario.nombre} editó la cotización (versión ${c.version + 1}).` +
-        (vuelveARevision ? ' Regresó a "Por revisar" y hay que aprobarla de nuevo.' : '') +
-        (clienteTiene && c.estado === 'enviada' ? ` El cliente todavía tiene la versión ${clienteTiene}.` : ''),
-      usuario.id,
-    );
+    db.prepare(`UPDATE cotizaciones SET contenido=?, total=?, piezas=?, version=version+1,
+      envio='revision', version_aprobada=NULL, asignado_a=?, actualizado=datetime('now') WHERE id=?`)
+      .run(JSON.stringify(datos.contenido), t.total, t.piezas, datos.asignadoA === undefined ? c.asignado_a : datos.asignadoA, id);
+    guardarVersion(db, id, c.version+1, JSON.parse(c.cliente_datos!), datos.contenido, t.total, usuario.id);
+    evento(db, id, 'editada', `${usuario.nombre} editó la cotización (versión ${c.version+1}). Requiere nuevo visto bueno del dueño.`, usuario.id);
   });
 }
-
-export const ACCIONES = ['aprobar', 'rechazar', 'enviar', 'ganada', 'perdida', 'reabrir'] as const;
+export const ACCIONES = ['visto_bueno', 'enviar', 'aprobar', 'no_aprobada', 'reabrir', 'error'] as const;
 export type Accion = (typeof ACCIONES)[number];
-
-const TRANSICIONES: Record<Accion, { desde: Estado[]; hacia: Estado; soloDueno: boolean; texto: string }> = {
-  aprobar: { desde: ['borrador'], hacia: 'aprobada', soloDueno: true, texto: 'aprobó' },
-  rechazar: { desde: ['borrador', 'aprobada'], hacia: 'rechazada', soloDueno: true, texto: 'rechazó' },
-  enviar: { desde: ['aprobada'], hacia: 'enviada', soloDueno: false, texto: 'marcó como enviada al cliente' },
-  ganada: { desde: ['enviada'], hacia: 'ganada', soloDueno: false, texto: 'marcó como ganada' },
-  perdida: { desde: ['enviada'], hacia: 'perdida', soloDueno: false, texto: 'cerró sin venta' },
-  reabrir: { desde: ['rechazada', 'perdida'], hacia: 'borrador', soloDueno: false, texto: 'reabrió' },
-};
 
 type FilaVersion = { cliente_datos: string; contenido: string; total: number; hoja: string | null };
 const leerVersion = (db: DB, id: number, v: number) =>
   db.prepare('SELECT cliente_datos, contenido, total, hoja FROM versiones WHERE cotizacion_id = ? AND version = ?').get(id, v) as FilaVersion | undefined;
 
-/** Lo que se congela al aprobar: datos del negocio y quién atiende. */
+/** Lo que se congela al dar visto bueno: datos del negocio y quién atiende. */
 interface HojaCongelada {
   cfg: ConfigHoja;
   atiende?: string;
@@ -199,68 +195,65 @@ interface HojaCongelada {
 const nombreUsuario = (db: DB, id: number | null) =>
   id ? (db.prepare('SELECT nombre FROM usuarios WHERE id = ?').get(id) as { nombre: string } | undefined)?.nombre : undefined;
 
-/**
- * Cambia el estado. Regla fija: solo el dueño aprueba, y se aprueba una versión exacta.
- * Una cotización solo puede enviarse si la versión aprobada es la versión actual.
- * Si el cliente responde sobre la versión que se le envió mientras el equipo preparaba otra,
- * la respuesta se registra sobre la versión enviada (y se descartan los cambios sin enviar).
- */
-export function aplicarAccion(db: DB, id: number, accion: Accion, version: number, usuarioSesion: Usuario) {
+/** Los pagos y sus eventos se guardan en la misma transacción que la aprobación. */
+function insertarPago(db: DB, id: number, entrada: PagoEntrada, usuario: Usuario) {
+  const p = pagoSchema.parse(entrada);
+  const c = fila(db, id);
+  const pagado = (db.prepare('SELECT COALESCE(SUM(monto),0) AS n FROM pagos WHERE cotizacion_id=?').get(id) as { n: number }).n;
+  if (p.monto > c.total - pagado) throw new ErrorNegocio('El pago no puede superar el saldo pendiente.');
+  db.prepare('INSERT INTO pagos (cotizacion_id,monto,tipo,metodo,fecha,nota,usuario_id) VALUES (?,?,?,?,?,?,?)')
+    .run(id,p.monto,p.tipo,p.metodo,p.fecha,p.nota,usuario.id);
+  evento(db,id,'pago',`${usuario.nombre} registró un pago de ${(p.monto/100).toFixed(2)} MXN por ${p.metodo} (${p.fecha}). ${p.nota}`,usuario.id);
+}
+export function registrarPago(db: DB, id: number, pago: PagoEntrada, usuarioSesion: Usuario) {
+  transaccion(db, () => {
+    const usuario = usuarioVigente(db, usuarioSesion);
+    if (fila(db,id).estado !== 'aprobada') throw new ErrorNegocio('Solo se registran pagos adicionales en cotizaciones Aprobadas.');
+    insertarPago(db,id,pago,usuario);
+  });
+}
+export function aplicarAccion(db: DB, id: number, accion: Accion, version: number, usuarioSesion: Usuario, extra: { pago?: PagoEntrada; motivo?: string } = {}) {
   return transaccion(db, () => {
     const usuario = usuarioVigente(db, usuarioSesion);
     const c = fila(db, id);
-    const tr = TRANSICIONES[accion];
-    if (tr.soloDueno && usuario.rol !== 'dueno') throw new ErrorNegocio('Solo el dueño puede aprobar o rechazar cotizaciones.', 403);
-    if (c.version !== version)
-      throw new ErrorNegocio('La cotización cambió mientras la veías. Revisa la versión nueva e inténtalo otra vez.', 409);
-    const respuestaSobreEnviada =
-      (accion === 'ganada' || accion === 'perdida') && ['borrador', 'aprobada'].includes(c.estado) && c.version_enviada !== null;
-    if (!tr.desde.includes(c.estado) && !respuestaSobreEnviada)
-      throw new ErrorNegocio(`No se puede hacer eso: la cotización está en "${ESTADO_INFO[c.estado].nombre}".`, 409);
-    if (accion === 'enviar' && c.version_aprobada !== c.version)
-      throw new ErrorNegocio('Esta versión no está aprobada por el dueño.', 409);
-
-    let detalle = accion === 'aprobar' || accion === 'enviar' ? ` (versión ${c.version})` : '';
-    if (accion === 'reabrir' || respuestaSobreEnviada) {
-      // Nueva versión. Al reabrir, una aprobación pendiente de una pestaña vieja ya no aplica.
-      // Al responder sobre la versión enviada, se restaura exactamente lo que recibió el cliente.
-      const origen = respuestaSobreEnviada ? c.version_enviada! : c.version;
-      const v = leerVersion(db, id, origen);
-      if (!v) throw new ErrorNegocio('No encontramos la versión guardada.', 500);
-      const nueva = c.version + 1;
-      const contenido = JSON.parse(v.contenido) as Contenido;
-      db.prepare(
-        'INSERT INTO versiones (cotizacion_id, version, cliente_datos, contenido, total, usuario_id, hoja) VALUES (?,?,?,?,?,?,?)',
-      ).run(id, nueva, v.cliente_datos, v.contenido, v.total, usuario.id, respuestaSobreEnviada ? v.hoja : null);
-      db.prepare(
-        `UPDATE cotizaciones SET estado = ?, version = ?, cliente_datos = ?, contenido = ?, total = ?, piezas = ?,
-         version_aprobada = ?, version_enviada = ?, actualizado = datetime('now') WHERE id = ?`,
-      ).run(
-        tr.hacia,
-        nueva,
-        v.cliente_datos,
-        v.contenido,
-        v.total,
-        calcularTotales(contenido).piezas,
-        respuestaSobreEnviada ? nueva : null,
-        respuestaSobreEnviada ? nueva : c.version_enviada,
-        id,
-      );
-      if (respuestaSobreEnviada)
-        detalle = ` sobre la versión ${origen} que tenía el cliente. Los cambios que no se habían enviado se guardaron en el historial de versiones`;
-    } else {
-      if (accion === 'aprobar') {
-        const congelada: HojaCongelada = { cfg: config(), atiende: nombreUsuario(db, c.asignado_a) };
-        db.prepare('UPDATE versiones SET hoja = ? WHERE cotizacion_id = ? AND version = ?').run(JSON.stringify(congelada), id, c.version);
-      }
-      db.prepare(`UPDATE cotizaciones SET estado = ?, version_aprobada = ?, version_enviada = ?, actualizado = datetime('now') WHERE id = ?`).run(
-        tr.hacia,
-        accion === 'aprobar' ? c.version : c.version_aprobada,
-        accion === 'enviar' ? c.version : c.version_enviada,
-        id,
-      );
+    if (accion === 'visto_bueno' && usuario.rol !== 'dueno') throw new ErrorNegocio('Solo el dueño puede dar visto bueno.',403);
+    if (c.version !== version) throw new ErrorNegocio('La cotización cambió. Revisa la versión nueva.',409);
+    const valido = accion === 'reabrir' ? c.estado === 'no_aprobada' : accion === 'error' ? ['espera','no_aprobada'].includes(c.estado) : c.estado === 'espera';
+    if (!valido) throw new ErrorNegocio('Esta acción no está disponible en el estado actual.',409);
+    if (accion === 'error' && !extra.motivo?.trim()) throw new ErrorNegocio('Escribe el motivo del error.');
+    if (accion === 'visto_bueno' && c.envio !== 'revision') throw new ErrorNegocio('Esta versión ya tiene visto bueno.',409);
+    if (accion === 'enviar' && (c.envio !== 'lista' || c.version_aprobada !== c.version || !leerVersion(db,id,c.version)?.hoja))
+      throw new ErrorNegocio('Esta versión necesita el visto bueno del dueño.',409);
+    const respuestaEnviada = accion === 'aprobar' && c.version_enviada !== null && c.version_enviada !== c.version;
+    if (accion === 'aprobar') {
+      const v = respuestaEnviada ? c.version_enviada! : c.version;
+      if (!(respuestaEnviada || c.version_aprobada === c.version) || !leerVersion(db,id,v)?.hoja)
+        throw new ErrorNegocio('Primero se necesita el visto bueno del dueño.',409);
+      if (!extra.pago) throw new ErrorNegocio('Para aprobar debes registrar el pago.');
     }
-    evento(db, id, accion, `${usuario.nombre} ${tr.texto} la cotización${detalle}.`, usuario.id);
+    const estado = accion === 'aprobar' ? 'aprobada' : accion === 'no_aprobada' ? 'no_aprobada' : accion === 'error' ? 'error' : 'espera';
+    const envio = accion === 'visto_bueno' ? 'lista' : accion === 'enviar' ? 'enviada' : accion === 'reabrir' ? 'revision' : c.envio;
+    if (accion === 'reabrir' || respuestaEnviada) {
+      const origen = respuestaEnviada ? c.version_enviada! : c.version;
+      const v = leerVersion(db,id,origen)!;
+      const nueva = c.version+1;
+      db.prepare('INSERT INTO versiones (cotizacion_id,version,cliente_datos,contenido,total,usuario_id,hoja) VALUES (?,?,?,?,?,?,?)')
+        .run(id,nueva,v.cliente_datos,v.contenido,v.total,usuario.id,respuestaEnviada ? v.hoja : null);
+      db.prepare(`UPDATE cotizaciones SET version=?,cliente_datos=?,contenido=?,total=?,piezas=?,version_aprobada=?,version_enviada=? WHERE id=?`)
+        .run(nueva,v.cliente_datos,v.contenido,v.total,calcularTotales(JSON.parse(v.contenido)).piezas,respuestaEnviada ? nueva : null,respuestaEnviada ? nueva : null,id);
+      if (respuestaEnviada) evento(db,id,'version_aceptada',`Aceptó la versión ${origen}. Se restauró lo que recibió el cliente.`,usuario.id);
+    }
+    if (accion === 'visto_bueno') {
+      const congelada: HojaCongelada = { cfg: config(), atiende: nombreUsuario(db,c.asignado_a) };
+      db.prepare('UPDATE versiones SET hoja=? WHERE cotizacion_id=? AND version=?').run(JSON.stringify(congelada),id,c.version);
+      db.prepare('UPDATE cotizaciones SET version_aprobada=? WHERE id=?').run(c.version,id);
+    }
+    if (accion === 'enviar') db.prepare('UPDATE cotizaciones SET version_enviada=? WHERE id=?').run(c.version,id);
+    db.prepare("UPDATE cotizaciones SET estado=?,envio=?,motivo=?,actualizado=datetime('now') WHERE id=?")
+      .run(estado,envio,extra.motivo?.trim() ?? '',id);
+    if (accion === 'aprobar') insertarPago(db,id,extra.pago!,usuario);
+    const textos = { visto_bueno:'dio visto bueno', enviar:'marcó como enviada', aprobar:'aprobó con pago', no_aprobada:'marcó como No aprobada', reabrir:'reabrió', error:'marcó como Error' };
+    evento(db,id,accion,`${usuario.nombre} ${textos[accion]} la cotización (versión ${c.version}). ${extra.motivo ?? ''}`,usuario.id);
   });
 }
 
@@ -277,7 +270,7 @@ export function hojaDeVersion(db: DB, id: number, v: number) {
   const congelada = fv.hoja ? (JSON.parse(fv.hoja) as HojaCongelada) : null;
   const aprobada =
     !!congelada &&
-    (v === c.version_enviada || (v === c.version_aprobada && ['aprobada', 'enviada', 'ganada'].includes(c.estado)));
+    (v === c.version_enviada || (v === c.version_aprobada && ['espera', 'aprobada'].includes(c.estado)));
   return {
     folio: c.folio,
     aprobada,
@@ -326,24 +319,30 @@ function fila(db: DB, id: number): FilaCot {
 }
 
 const SELECT_LISTA = `
-  SELECT c.id, c.folio, c.titulo, c.estado, c.origen, c.total, c.piezas, c.version, c.creado, c.actualizado,
+  SELECT c.id, c.folio, c.titulo, c.estado, c.envio, c.origen, c.total, c.piezas, c.version, c.creado, c.actualizado,
          c.asignado_a AS asignadoA, u.nombre AS asignadoNombre,
-         cl.id AS clienteId, cl.nombre AS clienteNombre, cl.empresa_evento AS clienteEmpresa, cl.telefono AS clienteTelefono
+         cl.id AS clienteId, json_extract(c.cliente_datos,'$.nombre') AS clienteNombre,
+         json_extract(c.cliente_datos,'$.empresaEvento') AS clienteEmpresa, json_extract(c.cliente_datos,'$.telefono') AS clienteTelefono,
+         json_extract(c.cliente_datos,'$.requiereFactura') AS requiereFactura,
+         (SELECT COALESCE(SUM(monto),0) FROM pagos WHERE cotizacion_id=c.id) AS pagado,
+         (SELECT group_concat(json_extract(value,'$.nombre'), ', ') FROM json_each(c.contenido,'$.productos')) AS productos,
+         (SELECT MAX(creado) FROM eventos WHERE cotizacion_id=c.id AND tipo='enviar') AS enviadaEl
   FROM cotizaciones c JOIN clientes cl ON cl.id = c.cliente_id LEFT JOIN usuarios u ON u.id = c.asignado_a`;
 
-export function listarCotizaciones(db: DB, f: { q?: string; estado?: string; clienteId?: number }) {
+export function listarCotizaciones(db: DB, f: { q?: string; estado?: string; envio?: string; clienteId?: number }) {
   const where: string[] = [];
   const args: (string | number)[] = [];
   if (f.estado) {
     where.push('c.estado = ?');
     args.push(f.estado);
   }
+  if (f.envio) { where.push("c.estado='espera' AND c.envio=?"); args.push(f.envio); }
   if (f.clienteId) {
     where.push('c.cliente_id = ?');
     args.push(f.clienteId);
   }
   if (f.q) {
-    where.push('(c.folio LIKE ? OR c.titulo LIKE ? OR cl.nombre LIKE ? OR cl.empresa_evento LIKE ? OR cl.telefono LIKE ?)');
+    where.push(`(c.folio LIKE ? OR c.titulo LIKE ? OR json_extract(c.cliente_datos,'$.nombre') LIKE ? OR json_extract(c.cliente_datos,'$.empresaEvento') LIKE ? OR json_extract(c.cliente_datos,'$.telefono') LIKE ?)`);
     const like = `%${f.q}%`;
     args.push(like, like, like, like, like);
   }
@@ -352,9 +351,7 @@ export function listarCotizaciones(db: DB, f: { q?: string; estado?: string; cli
 
 export function obtenerCotizacion(db: DB, id: number) {
   const c = fila(db, id);
-  const base = db.prepare('SELECT id, nombre, empresa_evento AS empresaEvento, telefono, correo FROM clientes WHERE id = ?').get(c.cliente_id) as {
-    id: number; nombre: string; empresaEvento: string; telefono: string; correo: string;
-  };
+  const base = leerCliente(db, c.cliente_id);
   // Los datos del cliente que salen en la cotización son los guardados con esta versión
   const cliente = { ...base, ...(JSON.parse(c.cliente_datos ?? '{}') as ClienteEntrada), id: base.id };
   // Si el cliente tiene una versión distinta de la que se está preparando, se informa su total
@@ -374,6 +371,11 @@ export function obtenerCotizacion(db: DB, id: number) {
     folio: c.folio,
     titulo: c.titulo,
     estado: c.estado,
+    envio: c.envio,
+    motivo: c.motivo,
+    reemplazaA: c.reemplaza_a,
+    pagos: db.prepare("SELECT p.*, u.nombre AS usuario FROM pagos p LEFT JOIN usuarios u ON u.id=p.usuario_id WHERE cotizacion_id=? ORDER BY p.id").all(id),
+    pagado: (db.prepare("SELECT COALESCE(SUM(monto),0) AS n FROM pagos WHERE cotizacion_id=?").get(id) as { n: number }).n,
     origen: c.origen,
     version: c.version,
     versionAprobada: c.version_aprobada,
@@ -401,39 +403,34 @@ export function resumen(db: DB) {
       `SELECT COUNT(*) AS n, COALESCE(SUM(total),0) AS monto FROM cotizaciones WHERE creado >= datetime('now','start of month')`,
     )
     .get() as { n: number; monto: number };
-  const ganadasMes = db
+  const cobradoMes = db
     .prepare(
-      `SELECT COUNT(*) AS n, COALESCE(SUM(total),0) AS monto FROM cotizaciones WHERE estado='ganada' AND actualizado >= datetime('now','start of month')`,
+      `SELECT COUNT(*) AS n, COALESCE(SUM(monto),0) AS monto FROM pagos WHERE fecha >= date('now','start of month') AND fecha < date('now','start of month','+1 month')`,
     )
     .get() as { n: number; monto: number };
   // Lo más antiguo primero: es lo que lleva más tiempo esperando
-  const pendientes = (estado: Estado) => db.prepare(`${SELECT_LISTA} WHERE c.estado = ? ORDER BY c.actualizado ASC LIMIT 5`).all(estado);
-  const atencion = [...pendientes('borrador'), ...pendientes('aprobada')];
+  const atencion = db.prepare(`${SELECT_LISTA} WHERE c.estado='espera' ORDER BY c.actualizado ASC`).all();
   const actividad = db
     .prepare(
       `SELECT e.id, e.tipo, e.mensaje, e.creado, c.id AS cotizacionId, c.folio FROM eventos e JOIN cotizaciones c ON c.id = e.cotizacion_id
        ORDER BY e.id DESC LIMIT 10`,
     )
     .all();
-  return { porEstado, mes, ganadasMes, atencion, actividad };
+  return { porEstado, mes, cobradoMes, atencion, actividad };
 }
 
-export function listarClientes(db: DB, q?: string) {
-  const like = `%${q ?? ''}%`;
-  return db
-    .prepare(
-      `SELECT cl.id, cl.nombre, cl.empresa_evento AS empresaEvento, cl.telefono, cl.correo,
-              COUNT(c.id) AS cotizaciones, COALESCE(SUM(CASE WHEN c.estado='ganada' THEN c.total END),0) AS ganado,
-              MAX(c.actualizado) AS ultima
-       FROM clientes cl LEFT JOIN cotizaciones c ON c.cliente_id = cl.id
-       WHERE cl.nombre LIKE ? OR cl.empresa_evento LIKE ? OR cl.telefono LIKE ?
-       GROUP BY cl.id ORDER BY ultima DESC NULLS LAST, cl.id DESC`,
-    )
-    .all(like, like, like);
+export function listarClientes(db: DB, q = '', factura?: string) {
+  const like = `%${q}%`;
+  return db.prepare(`SELECT cl.id, cl.nombre, cl.empresa_evento AS empresaEvento, cl.telefono, cl.correo,
+    cl.requiere_factura AS requiereFactura, cl.rfc,
+    SUM(CASE WHEN c.estado='aprobada' THEN 1 ELSE 0 END) AS pedidos,
+    COALESCE(SUM(CASE WHEN c.estado='aprobada' THEN c.total ELSE 0 END),0) AS comprado,
+    MAX(CASE WHEN c.estado='aprobada' THEN c.actualizado END) AS ultimoPedido
+    FROM clientes cl LEFT JOIN cotizaciones c ON c.cliente_id=cl.id
+    WHERE cl.guardado=1 AND (cl.nombre LIKE ? OR cl.empresa_evento LIKE ? OR cl.telefono LIKE ? OR cl.rfc LIKE ?)
+    ${factura === 'si' ? 'AND cl.requiere_factura=1' : factura === 'no' ? 'AND cl.requiere_factura=0' : ''}
+    GROUP BY cl.id ORDER BY cl.nombre`).all(like,like,like,like);
 }
-
 export function obtenerCliente2(db: DB, id: number) {
-  const cl = db.prepare('SELECT id, nombre, empresa_evento AS empresaEvento, telefono, correo, notas, creado FROM clientes WHERE id = ?').get(id);
-  if (!cl) throw new ErrorNegocio('No encontramos ese cliente.', 404);
-  return { ...cl, cotizaciones: listarCotizaciones(db, { clienteId: id }) };
+  return { ...leerCliente(db,id), cotizaciones: listarCotizaciones(db,{ clienteId:id }) };
 }

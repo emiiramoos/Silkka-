@@ -7,7 +7,7 @@ import { transaccion } from './db.ts';
 import * as auth from './auth.ts';
 import * as cot from './cotizaciones.ts';
 import { ErrorNegocio, type Usuario } from './cotizaciones.ts';
-import { cotizacionAutomaticaSchema, nuevaCotizacionSchema, ESTADOS } from '../shared/tipos.ts';
+import { cotizacionAutomaticaSchema, nuevaCotizacionSchema, editarCotizacionSchema, clienteSchema, pagoSchema, ESTADOS } from '../shared/tipos.ts';
 
 /** Comparación en tiempo constante de dos textos. */
 function iguales(a: string, b: string) {
@@ -43,7 +43,12 @@ export function crearApp(db: DB) {
 
   app.onError((err, c) => {
     if (err instanceof ErrorNegocio) return c.json({ error: err.message }, err.status as 400);
-    if (err instanceof ZodError) return c.json({ error: err.issues[0]?.message ?? 'Datos inválidos', detalles: err.issues }, 400);
+    if (err instanceof ZodError) {
+      const problema = err.issues[0];
+      const mensaje = problema?.code === 'unrecognized_keys' ? 'La solicitud incluye campos que no se pueden cambiar o no están permitidos.'
+        : problema?.message && !/^(Invalid|Too |Unrecognized)/.test(problema.message) ? problema.message : 'Revisa los datos: hay un campo vacío o con formato incorrecto.';
+      return c.json({ error: mensaje, detalles: err.issues }, 400);
+    }
     console.error(err);
     return c.json({ error: 'Algo salió mal en el servidor. Intenta de nuevo.' }, 500);
   });
@@ -106,7 +111,8 @@ export function crearApp(db: DB) {
     if (!esperado || !m || !iguales(m[1]!, esperado)) return c.json({ error: 'No autorizado' }, 401);
     const d = cotizacionAutomaticaSchema.parse(await c.req.json());
     const r = cot.crearCotizacion(db, { ...d, origen: 'whatsapp' }, null);
-    return c.json({ id: r.id, folio: r.folio, estado: 'borrador', duplicada: r.duplicada }, r.duplicada ? 200 : 201);
+    const actual = cot.obtenerCotizacion(db, r.id);
+    return c.json({ id: r.id, folio: r.folio, estado: actual.estado, envio: actual.envio, duplicada: r.duplicada }, r.duplicada ? 200 : 201);
   });
 
   // ---------- Todo lo demás requiere sesión ----------
@@ -153,6 +159,7 @@ export function crearApp(db: DB) {
     return c.json(
       cot.listarCotizaciones(db, {
         q: c.req.query('q')?.trim() || undefined,
+        envio: c.req.query('envio'),
         estado: estado && (ESTADOS as readonly string[]).includes(estado) ? estado : undefined,
       }),
     );
@@ -163,17 +170,24 @@ export function crearApp(db: DB) {
   });
   app.get('/api/cotizaciones/:id', (c) => c.json(cot.obtenerCotizacion(db, idParam(c))));
   app.put('/api/cotizaciones/:id', async (c) => {
-    const d = nuevaCotizacionSchema.extend({ version: z.number().int() }).parse(await c.req.json());
+    const body = await c.req.json();
+    if ('cliente' in body || 'clienteId' in body) throw new ErrorNegocio('Los datos del cliente no se pueden cambiar. Marca esta cotización como Error y crea una nueva.');
+    if ('folio' in body) throw new ErrorNegocio('El folio es fijo y no se puede editar.');
+    const d = editarCotizacionSchema.parse(body);
     cot.actualizarCotizacion(db, idParam(c), d, c.get('usuario'));
     return c.json({ ok: true });
   });
   app.post('/api/cotizaciones/:id/accion', async (c) => {
-    const d = z.object({ accion: z.enum(cot.ACCIONES), version: z.number().int() }).parse(await c.req.json());
-    cot.aplicarAccion(db, idParam(c), d.accion, d.version, c.get('usuario'));
+    const d = z.object({ accion: z.enum(cot.ACCIONES), version: z.number().int(), pago: pagoSchema.optional(), motivo: z.string().optional() }).strict().parse(await c.req.json());
+    cot.aplicarAccion(db, idParam(c), d.accion, d.version, c.get('usuario'), d);
     return c.json({ ok: true });
   });
+  app.post('/api/cotizaciones/:id/pagos', async c => {
+    cot.registrarPago(db,idParam(c),pagoSchema.parse(await c.req.json()),c.get('usuario'));
+    return c.json({ ok:true },201);
+  });
   app.post('/api/cotizaciones/:id/notas', async (c) => {
-    const { texto } = z.object({ texto: z.string().trim().min(1, 'Escribe la nota') }).parse(await c.req.json());
+    const { texto } = z.object({ texto: z.string().trim().min(1, 'Escribe la nota') }).strict().parse(await c.req.json());
     cot.agregarNota(db, idParam(c), texto, c.get('usuario'));
     return c.json({ ok: true }, 201);
   });
@@ -195,7 +209,7 @@ export function crearApp(db: DB) {
   });
   app.get('/api/cotizaciones/:id/pdf', async (c) => {
     const h = hoja(c);
-    if (!h.aprobada) throw new ErrorNegocio('Esta versión no está aprobada por el dueño. No se puede descargar para el cliente.', 403);
+    if (!h.aprobada) throw new ErrorNegocio('Esta versión no tiene visto bueno del dueño. No se puede descargar para el cliente.', 403);
     const pdf = await htmlAPdf(hojaHTML(h.datos, h.cfg));
     const descargar = c.req.query('descargar') === '1';
     return c.body(new Uint8Array(pdf), 200, {
@@ -205,7 +219,18 @@ export function crearApp(db: DB) {
     });
   });
 
-  app.get('/api/clientes', (c) => c.json(cot.listarClientes(db, c.req.query('q')?.trim())));
+  app.get('/api/clientes', (c) => c.json(cot.listarClientes(db, c.req.query('q')?.trim(), c.req.query('factura'))));
+  app.get('/api/clientes/buscar-telefono', c => c.json(cot.buscarTelefono(db,c.req.query('tel') ?? '')));
+  app.post('/api/clientes', async c => c.json({ id: cot.guardarFicha(db,clienteSchema.parse(await c.req.json())) },201));
+  app.put('/api/clientes/:id', async c => {
+    cot.guardarFicha(db,clienteSchema.parse(await c.req.json()),idParam(c));
+    return c.json({ ok:true });
+  });
+  app.post('/api/clientes/:id/guardar', c => {
+    cot.leerCliente(db,idParam(c));
+    db.prepare('UPDATE clientes SET guardado=1 WHERE id=?').run(idParam(c));
+    return c.json({ ok:true });
+  });
   app.get('/api/clientes/:id', (c) => c.json(cot.obtenerCliente2(db, idParam(c))));
   app.put('/api/clientes/:id/notas', async (c) => {
     const { notas } = z.object({ notas: z.string() }).parse(await c.req.json());

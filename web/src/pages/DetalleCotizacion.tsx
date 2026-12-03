@@ -1,20 +1,22 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import {
-  ArrowLeft, Check, X, Send, Trophy, ThumbsDown, RotateCcw, Pencil, Download, ExternalLink, MessageCircle, Phone, Mail, StickyNote, Info, Lock, Maximize2,
-} from 'lucide-react';
+import { Lock } from 'lucide-react';
 import { api } from '../api.ts';
 import { useYo } from '../main.tsx';
-import { pesos } from '../../../src/shared/calculo.ts';
-import type { Contenido, Estado, Totales } from '../../../src/shared/tipos.ts';
-import { Boton, Cargando, ErrorCarga, EstadoEtiqueta, Tarjeta, claseEnlace, claseInput, cx, fechaLarga, haceCuanto, useAviso, useCarga } from '../components/ui.tsx';
+import { pesos, aCentavos } from '../../../src/shared/calculo.ts';
+import type { Contenido, Estado, Envio, ClienteEntrada, Totales, PagoEntrada } from '../../../src/shared/tipos.ts';
+import { Boton, Campo, Cargando, ErrorCarga, EstadoEtiqueta, Tarjeta, claseEnlace, claseInput, cx, fechaLarga, haceCuanto, useAviso, useCarga } from '../components/ui.tsx';
+import { ClienteLectura } from '../components/DatosCliente.tsx';
 import { Progreso } from '../components/Progreso.tsx';
-
 export interface Cot {
   id: number;
   folio: string;
   titulo: string;
   estado: Estado;
+  envio: Envio;
+  motivo: string;
+  pagado: number;
+  pagos: { id:number; monto:number; tipo:string; metodo:string; fecha:string; nota:string; usuario:string }[];
   origen: 'manual' | 'whatsapp';
   version: number;
   versionAprobada: number | null;
@@ -24,371 +26,84 @@ export interface Cot {
   asignadoA: number | null;
   creado: string;
   actualizado: string;
-  cliente: { id: number; nombre: string; empresaEvento: string; telefono: string; correo: string };
+  cliente: ClienteEntrada & { id:number; guardado:number };
   contenido: Contenido;
   totales: Totales;
   eventos: { id: number; tipo: string; mensaje: string; creado: string; usuario: string | null }[];
 }
 
-type Accion = 'aprobar' | 'rechazar' | 'enviar' | 'ganada' | 'perdida' | 'reabrir';
-
 export function DetalleCotizacion() {
   const { id } = useParams();
   const yo = useYo();
   const avisar = useAviso();
-  const { datos: c, error, recargar, reintentar } = useCarga<Cot>(`/cotizaciones/${id}`);
-  const [ocupado, setOcupado] = useState<Accion | null>(null);
-  const [confirmar, setConfirmar] = useState<Accion | null>(null);
-  const [nota, setNota] = useState('');
-  const [guardandoNota, setGuardandoNota] = useState(false);
-
+  const { datos:c,error,recargar,reintentar } = useCarga<Cot>(`/cotizaciones/${id}`);
+  const [ocupado,setOcupado] = useState(false);
+  const [nota,setNota] = useState('');
+  const [motivo,setMotivo] = useState('');
+  const [dialogo,setDialogo] = useState<'aprobar'|'pago'|'error'|'no_aprobada'|null>(null);
+  const [monto,setMonto] = useState('');
+  const [tipo,setTipo] = useState<PagoEntrada['tipo']>('anticipo');
+  const [metodo,setMetodo] = useState<PagoEntrada['metodo']>('transferencia');
+  const [fecha,setFecha] = useState(new Date().toISOString().slice(0,10));
+  const [notaPago,setNotaPago] = useState('');
+  const [errorDialogo,setErrorDialogo] = useState('');
   if (error) return <ErrorCarga texto={error} reintentar={reintentar} />;
   if (!c) return <Cargando />;
-
-  const hacer = async (accion: Accion) => {
-    setConfirmar(null);
-    setOcupado(accion);
-    try {
-      await api(`/cotizaciones/${c.id}/accion`, { body: { accion, version: c.version } });
-      avisar(
-        {
-          aprobar: 'Aprobada. Ya se puede mandar al cliente.',
-          rechazar: 'Rechazada. No se enviará al cliente.',
-          enviar: 'Listo: marcada como enviada.',
-          ganada: '¡Felicidades! Marcada como ganada.',
-          perdida: 'Cerrada sin venta.',
-          reabrir: 'Reabierta. Regresó a "Por revisar".',
-        }[accion],
-      );
-    } catch (e) {
-      avisar((e as Error).message, 'error');
-    } finally {
-      recargar();
-      setOcupado(null);
-    }
+  const ejecutar = async (ruta:string,body:unknown) => {
+    setOcupado(true); setErrorDialogo('');
+    try { await api(ruta,{body}); setDialogo(null); setMotivo(''); setMonto(''); setNotaPago(''); recargar(); avisar('Cambios guardados.'); }
+    catch(e) { setErrorDialogo((e as Error).message); avisar((e as Error).message,'error'); }
+    finally { setOcupado(false); }
   };
-
-  const guardarNota = async () => {
-    if (!nota.trim()) return;
-    setGuardandoNota(true);
-    try {
-      await api(`/cotizaciones/${c.id}/notas`, { body: { texto: nota } });
-      setNota('');
-      avisar('Nota guardada.');
-      recargar();
-    } catch (e) {
-      avisar((e as Error).message, 'error');
-    } finally {
-      setGuardandoNota(false);
-    }
-  };
-
-  const esDueno = yo.rol === 'dueno';
-  const aprobada = c.versionAprobada === c.version && ['aprobada', 'enviada', 'ganada'].includes(c.estado);
-  const cerrada = ['ganada', 'perdida', 'rechazada'].includes(c.estado);
-  const tel = c.cliente.telefono.replace(/\D/g, '');
-  const waTel = tel.length === 10 ? '52' + tel : tel;
-  const pdf = (v: number, descargar = false) => `/api/cotizaciones/${c.id}/pdf?v=${v}${descargar ? '&descargar=1' : ''}`;
-  const otra = c.clienteTieneOtraVersion;
-  const urlWhatsApp = `https://wa.me/${waTel}?text=${encodeURIComponent(`Hola ${c.cliente.nombre.split(' ')[0]}, te comparto tu cotización ${c.folio} de SILKKA.`)}`;
-  const editar = (
-    <Link to={`/cotizaciones/${c.id}/editar`} className="contents">
-      <Boton grande icono={<Pencil className="size-4" />} className="w-full">
-        Editar
-      </Boton>
-    </Link>
-  );
-
-  // Siguiente paso, explicado en palabras simples
-  const paso: { titulo: string; texto: ReactNode; botones: ReactNode; tono: string } = {
-    borrador: {
-      titulo: esDueno ? 'Revisa y aprueba' : 'Esperando al dueño',
-      texto: esDueno
-        ? 'Revisa productos, cantidades y precios. Si todo está bien, apruébala. Si no, edítala o recházala.'
-        : 'Solo el dueño puede aprobarla. Mientras tanto puedes editarla si falta algo.',
-      tono: 'border-amber-200 bg-amber-50',
-      botones: esDueno ? (
-        <div className="flex flex-col gap-2 sm:max-w-md">
-          <Boton variante="exito" grande icono={<Check className="size-5" />} cargando={ocupado === 'aprobar'} onClick={() => hacer('aprobar')} className="w-full">
-            Aprobar versión {c.version}
-          </Boton>
-          <div className="grid grid-cols-2 gap-2">
-            {editar}
-            <Boton variante="peligro" grande icono={<X className="size-5" />} onClick={() => setConfirmar('rechazar')} className="w-full">
-              Rechazar
-            </Boton>
-          </div>
-        </div>
-      ) : (
-        <div className="sm:max-w-xs">{editar}</div>
-      ),
-    },
-    aprobada: {
-      titulo: 'Lista para enviar',
-      texto: 'El dueño ya la aprobó. Sigue estos 3 pasos:',
-      tono: 'border-sky-200 bg-sky-50',
-      botones: (
-        <ol className="flex flex-col gap-2 sm:max-w-md">
-          <PasoEnvio n={1} texto="Descarga el PDF">
-            <a href={pdf(c.version, true)} className="contents">
-              <Boton variante="primario" grande icono={<Download className="size-4" />} className="w-full">
-                Descargar PDF
-              </Boton>
-            </a>
-          </PasoEnvio>
-          {tel && (
-            <PasoEnvio n={2} texto="Abre el chat del cliente y adjunta el PDF">
-              <a href={urlWhatsApp} target="_blank" rel="noreferrer" className="contents">
-                <Boton grande icono={<MessageCircle className="size-4" />} className="w-full">
-                  Abrir WhatsApp
-                </Boton>
-              </a>
-            </PasoEnvio>
-          )}
-          <PasoEnvio n={tel ? 3 : 2} texto="Cuando ya lo tenga el cliente">
-            <Boton grande icono={<Send className="size-4" />} cargando={ocupado === 'enviar'} onClick={() => hacer('enviar')} className="w-full">
-              Marcar como enviada
-            </Boton>
-          </PasoEnvio>
-        </ol>
-      ),
-    },
-    enviada: {
-      titulo: '¿Qué respondió el cliente?',
-      texto: 'Cuando el cliente confirme (o diga que no), márcalo aquí para llevar la cuenta.',
-      tono: 'border-violet-200 bg-violet-50',
-      botones: (
-        <div className="grid gap-2 sm:max-w-md sm:grid-cols-2">
-          <Boton variante="exito" grande icono={<Trophy className="size-4" />} cargando={ocupado === 'ganada'} onClick={() => hacer('ganada')}>
-            Marcar como ganada
-          </Boton>
-          <Boton grande icono={<ThumbsDown className="size-4" />} onClick={() => setConfirmar('perdida')}>
-            Cerrar sin venta
-          </Boton>
-        </div>
-      ),
-    },
-    ganada: { titulo: '¡Pedido ganado!', texto: 'Esta cotización se convirtió en pedido.', tono: 'border-emerald-200 bg-emerald-50', botones: null },
-    perdida: {
-      titulo: 'Cerrada sin venta',
-      texto: 'Si el cliente regresa, puedes reabrirla y volver a empezar.',
-      tono: 'border-neutral-200 bg-white',
-      botones: (
-        <Boton grande icono={<RotateCcw className="size-4" />} cargando={ocupado === 'reabrir'} onClick={() => hacer('reabrir')}>
-          Reabrir
-        </Boton>
-      ),
-    },
-    rechazada: {
-      titulo: 'Rechazada por el dueño',
-      texto: 'No se envió al cliente. Puedes reabrirla para corregirla.',
-      tono: 'border-red-200 bg-red-50',
-      botones: (
-        <Boton grande icono={<RotateCcw className="size-4" />} cargando={ocupado === 'reabrir'} onClick={() => hacer('reabrir')}>
-          Reabrir
-        </Boton>
-      ),
-    },
-  }[c.estado];
-
-  return (
-    <div className="flex flex-col gap-4 md:gap-5">
-      <Link to="/cotizaciones" className="flex w-fit items-center gap-1 text-sm text-neutral-600 hover:text-neutral-900">
-        <ArrowLeft className="size-4" /> Cotizaciones
-      </Link>
-
-      <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-2">
-        <div className="min-w-0">
-          <h1 className="font-display text-[28px] leading-tight font-bold md:text-[32px]">{c.cliente.empresaEvento || c.cliente.nombre}</h1>
-          <div className="mt-1.5 flex flex-wrap items-center gap-2 text-sm text-neutral-500">
-            <EstadoEtiqueta estado={c.estado} />
-            <span className="whitespace-nowrap">
-              {c.folio} · versión {c.version}
-            </span>
-            {c.origen === 'whatsapp' && (
-              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-800">
-                <MessageCircle className="size-3" /> Llegó por WhatsApp
-              </span>
-            )}
-          </div>
-        </div>
-        <div className="sm:text-right">
-          <div className="text-xs text-neutral-500">Total con IVA</div>
-          <div className="font-display text-[28px] leading-tight font-bold tabular-nums">{pesos(c.totales.total)}</div>
-        </div>
+  const accion = (accion:string,extra = {}) => ejecutar(`/cotizaciones/${id}/accion`,{ accion,version:c.version,...extra });
+  const abrir = (d:typeof dialogo) => { setErrorDialogo(''); setDialogo(d); };
+  const visto = c.versionAprobada === c.version;
+  const saldo = c.totales.total-c.pagado;
+  const tel = c.cliente.telefono.replace(/\D/g,'');
+  const pdf = (v:number) => `/api/cotizaciones/${id}/pdf?v=${v}&descargar=1`;
+  const enviar = <div className="flex flex-wrap gap-2"><a href={pdf(c.version)}><Boton variante="primario">Descargar PDF</Boton></a>{tel && <a href={`https://wa.me/${tel.length === 10 ? '52'+tel : tel}?text=${encodeURIComponent(`Hola ${c.cliente.nombre}, te comparto tu cotización ${c.folio} de SILKKA.`)}`} target="_blank" rel="noreferrer"><Boton>Abrir WhatsApp</Boton></a>}{c.envio === 'lista' && <Boton cargando={ocupado} onClick={() => accion('enviar')}>Marcar como enviada</Boton>}</div>;
+  return <div className="flex flex-col gap-5">
+    <Link className={claseEnlace} to="/cotizaciones">Volver a cotizaciones</Link>
+    <div className="flex flex-wrap justify-between gap-3"><div><h1 className="font-display text-3xl font-bold">{c.cliente.empresaEvento || c.cliente.nombre}</h1><p>{c.folio} · versión {c.version}</p><EstadoEtiqueta estado={c.estado} /></div><strong className="text-2xl">{pesos(c.totales.total)}</strong></div>
+    <Tarjeta><Progreso estado={c.estado} envio={c.envio} /></Tarjeta>
+    {c.clienteTieneOtraVersion && <Tarjeta titulo="El cliente tiene otra versión" className="border-amber-200 bg-amber-50"><p>El cliente tiene la versión {c.clienteTieneOtraVersion.version} por {pesos(c.clienteTieneOtraVersion.total)}. Si pagó, se restaurará esa versión.</p><a className={claseEnlace} href={pdf(c.clienteTieneOtraVersion.version)}>Descargar la que tiene el cliente</a></Tarjeta>}
+    <Tarjeta titulo="Siguiente paso">
+      <div className="flex flex-col gap-3">
+        {c.estado === 'espera' && <>
+          {c.envio === 'revision' && <><p><Lock className="inline size-4" /> Falta visto bueno del dueño para descargar o enviar esta versión.</p>{yo.rol === 'dueno' && <Boton variante="primario" cargando={ocupado} onClick={() => accion('visto_bueno')}>Dar visto bueno · versión {c.version}</Boton>}</>}
+          {visto && enviar}
+          {(visto || c.versionEnviada) && <Boton variante="exito" onClick={() => abrir('aprobar')}>El cliente pagó (Aprobar)</Boton>}
+          <div className="flex flex-wrap gap-2"><Link to={`/cotizaciones/${id}/editar`}><Boton>Editar prendas y condiciones</Boton></Link><Boton onClick={() => abrir('no_aprobada')}>No aprobada</Boton><Boton variante="peligro" onClick={() => abrir('error')}>Marcar Error</Boton></div>
+        </>}
+        {c.estado === 'no_aprobada' && <><p>{c.motivo || 'El cliente no compró.'}</p><div className="flex gap-2"><Boton cargando={ocupado} onClick={() => accion('reabrir')}>Reabrir</Boton><Boton onClick={() => abrir('error')}>Marcar Error</Boton></div></>}
+        {c.estado === 'error' && <><p>Motivo: {c.motivo}</p><Link to={`/cotizaciones/nueva?desde=${id}`}><Boton variante="primario">Crear cotización corregida</Boton></Link></>}
+        {c.estado === 'aprobada' && <><p>Pedido confirmado. {saldo === 0 ? 'Pagada completa' : `Saldo pendiente: ${pesos(saldo)}`}</p>{saldo > 0 && <Boton variante="primario" onClick={() => abrir('pago')}>Registrar otro pago</Boton>}{visto && <a className={claseEnlace} href={pdf(c.version)}>Descargar PDF</a>}</>}
       </div>
-
-      <div className="rounded-xl border border-neutral-200 bg-white px-3 py-3 md:px-5">
-        <Progreso estado={c.estado} />
+    </Tarjeta>
+    <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_360px]">
+      <div className="space-y-4"><ResumenProductos c={c} /><Tarjeta titulo={visto ? 'Hoja para el cliente' : 'Vista previa interna'}><VistaHoja src={`/api/cotizaciones/${id}/hoja?v=${c.version}`} /></Tarjeta></div>
+      <div className="space-y-5">
+        <Tarjeta titulo="Cliente"><ClienteLectura cliente={c.cliente} bloqueado /><div className="mt-3">{c.cliente.guardado ? <Link className={claseEnlace} to={`/clientes/${c.cliente.id}`}>Ver historial del cliente</Link> : <Boton cargando={ocupado} onClick={() => ejecutar(`/clientes/${c.cliente.id}/guardar`,{})}>Guardar cliente</Boton>}</div></Tarjeta>
+        {c.estado === 'aprobada' && <Tarjeta titulo="Pagos"><p>Total: {pesos(c.totales.total)}</p><p>Pagado: {pesos(c.pagado)}</p><p>Saldo pendiente: {pesos(saldo)}</p>{saldo === 0 && <strong className="text-emerald-800">Pagada completa</strong>}<ul className="mt-3 space-y-3">{c.pagos.map(p => <li key={p.id} className="border-t pt-2 text-sm"><strong>{pesos(p.monto)}</strong> · {p.tipo} · {p.metodo}<p>{p.fecha} · {p.usuario}</p><p>{p.nota}</p></li>)}</ul></Tarjeta>}
+        <Tarjeta titulo="Historial y notas"><Campo etiqueta="Nota interna"><textarea className={claseInput} value={nota} onChange={e => setNota(e.target.value)} /></Campo><Boton className="my-3" disabled={!nota.trim()} cargando={ocupado} onClick={async () => { await ejecutar(`/cotizaciones/${id}/notas`,{texto:nota}); setNota(''); }}>Guardar nota</Boton><ol className="space-y-3">{c.eventos.map(e => <li key={e.id} className="border-l-2 border-acento pl-3 text-sm"><p>{e.mensaje}</p><p className="text-xs text-neutral-500" title={fechaLarga(e.creado)}>{e.usuario} · {haceCuanto(e.creado)}</p></li>)}</ol></Tarjeta>
       </div>
-
-      {/* En celular, lo que se cotiza va antes de aprobar: la hoja carta no se lee a ese tamaño */}
-      {c.estado === 'borrador' && (
-        <div className="lg:hidden">
-          <ResumenProductos c={c} />
-        </div>
-      )}
-
-      {otra && (
-        <div className="rounded-xl border border-violet-200 bg-violet-50 p-4 md:p-5">
-          <div className="flex items-start gap-3">
-            <Info className="mt-0.5 size-5 shrink-0 text-violet-700" />
-            <div className="min-w-0 flex-1">
-              <h2 className="font-sans text-base font-semibold">El cliente tiene la versión {otra.version}</h2>
-              <p className="text-sm text-neutral-700">
-                Le enviaron la versión {otra.version} ({pesos(otra.total)}). Esta versión {c.version} todavía no la ve. Si el cliente responde sobre la que ya tiene, regístralo aquí:
-              </p>
-              <div className="mt-3 flex flex-wrap gap-2">
-                <Boton variante="exito" icono={<Trophy className="size-4" />} cargando={ocupado === 'ganada'} onClick={() => hacer('ganada')}>
-                  Aceptó la versión {otra.version}
-                </Boton>
-                <Boton icono={<ThumbsDown className="size-4" />} onClick={() => setConfirmar('perdida')}>
-                  Cerrar sin venta
-                </Boton>
-                <a href={pdf(otra.version)} target="_blank" rel="noreferrer" className={cx(claseEnlace, 'inline-flex min-h-10 items-center gap-1 px-2 text-sm')}>
-                  <ExternalLink className="size-4" /> Ver la que tiene
-                </a>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Siguiente paso */}
-      <section className={cx('rounded-xl border p-4 md:p-5', paso.tono)} aria-label="Siguiente paso">
-        <div className="text-xs font-semibold tracking-wide text-neutral-500 uppercase">Siguiente paso</div>
-        <h2 className="mt-0.5 font-sans text-lg font-semibold">{paso.titulo}</h2>
-        <p className="text-sm text-neutral-700">{paso.texto}</p>
-        {paso.botones && <div className="mt-3">{paso.botones}</div>}
-        {c.estado === 'borrador' && (
-          <p className="mt-3 flex items-center gap-1.5 text-xs text-neutral-600">
-            <Lock className="size-3.5" /> Ninguna cotización llega al cliente sin la aprobación del dueño.
-          </p>
-        )}
-      </section>
-
-      {c.estado !== 'borrador' && (
-        <div className="lg:hidden">
-          <ResumenProductos c={c} />
-        </div>
-      )}
-
-      <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_360px]">
-        <div className="flex min-w-0 flex-col gap-3">
-          <div className="flex flex-wrap items-center gap-2">
-            <h2 className="mr-auto font-sans text-base font-semibold">{aprobada ? 'Hoja para el cliente' : 'Vista previa (interna)'}</h2>
-            {aprobada ? (
-              <>
-                <a href={pdf(c.version)} target="_blank" rel="noreferrer">
-                  <Boton icono={<ExternalLink className="size-4" />}>Ver PDF</Boton>
-                </a>
-                <a href={pdf(c.version, true)}>
-                  <Boton icono={<Download className="size-4" />}>Descargar</Boton>
-                </a>
-              </>
-            ) : (
-              <a href={`/api/cotizaciones/${c.id}/hoja?v=${c.version}`} target="_blank" rel="noreferrer">
-                <Boton icono={<Maximize2 className="size-4" />}>Ver en grande</Boton>
-              </a>
-            )}
-            {!cerrada && c.estado !== 'borrador' && (
-              <Link to={`/cotizaciones/${c.id}/editar`}>
-                <Boton icono={<Pencil className="size-4" />}>Editar</Boton>
-              </Link>
-            )}
-          </div>
-          {!aprobada && !cerrada && (
-            <p className="flex items-center gap-1.5 text-xs text-neutral-600">
-              <Lock className="size-3.5" /> El PDF para el cliente se habilita cuando el dueño aprueba. Mientras, la vista lleva la marca "BORRADOR · NO ENVIAR".
-            </p>
-          )}
-          <VistaHoja src={`/api/cotizaciones/${c.id}/hoja?v=${c.version}`} />
-        </div>
-
-        <div className="flex min-w-0 flex-col gap-5">
-          <Tarjeta titulo="Cliente" accion={<Link to={`/clientes/${c.cliente.id}`} className={cx(claseEnlace, 'text-sm')}>Ver historial</Link>}>
-            <div className="font-semibold">{c.cliente.nombre}</div>
-            {c.cliente.empresaEvento && <div className="text-sm text-neutral-500">{c.cliente.empresaEvento}</div>}
-            <div className="mt-3 flex flex-col gap-1 text-sm">
-              {tel && (
-                <a href={`https://wa.me/${waTel}`} target="_blank" rel="noreferrer" className="flex min-h-9 items-center gap-2 text-neutral-700 hover:text-acento-texto">
-                  <Phone className="size-4 text-neutral-400" /> {c.cliente.telefono}
-                </a>
-              )}
-              {c.cliente.correo && (
-                <a href={`mailto:${c.cliente.correo}`} className="flex min-h-9 items-center gap-2 text-neutral-700 hover:text-acento-texto">
-                  <Mail className="size-4 text-neutral-400" /> {c.cliente.correo}
-                </a>
-              )}
-            </div>
-          </Tarjeta>
-
-          <div className="hidden lg:block">
-            <ResumenProductos c={c} />
-          </div>
-
-          <Tarjeta titulo="Historial y notas">
-            <label className="mb-4 block">
-              <span className="text-sm font-medium text-neutral-700">Nota interna</span>
-              <textarea
-                className={cx(claseInput, 'mt-1 min-h-20 resize-y')}
-                placeholder="Ej. El cliente pidió cambiar el color del cuello"
-                value={nota}
-                onChange={(e) => setNota(e.target.value)}
-                onKeyDown={(e) => e.key === 'Enter' && (e.metaKey || e.ctrlKey) && guardarNota()}
-              />
-              <span className="mt-1 flex items-center justify-between gap-2">
-                <span className="text-xs text-neutral-500">Solo la ve el equipo. El cliente nunca la ve.</span>
-                <Boton variante="oscuro" onClick={guardarNota} cargando={guardandoNota} disabled={!nota.trim()} icono={<StickyNote className="size-4" />}>
-                  Guardar nota
-                </Boton>
-              </span>
-            </label>
-            <ol className="relative flex flex-col gap-4 border-l border-neutral-200 pl-4">
-              {c.eventos.map((e) => (
-                <li key={e.id} className="relative">
-                  <span className={cx('absolute top-1.5 -left-[21px] size-2.5 rounded-full ring-4 ring-white', e.tipo === 'nota' ? 'bg-acento' : 'bg-neutral-300')} />
-                  {e.tipo === 'nota' ? (
-                    <div className="rounded-lg bg-acento-claro px-3 py-2 text-sm">
-                      <div className="text-xs font-semibold text-acento-texto">Nota de {e.usuario}</div>
-                      {e.mensaje}
-                    </div>
-                  ) : (
-                    <p className="text-sm text-neutral-700">{e.mensaje}</p>
-                  )}
-                  <p className="mt-0.5 text-xs text-neutral-500" title={fechaLarga(e.creado)}>
-                    {haceCuanto(e.creado)}
-                  </p>
-                </li>
-              ))}
-            </ol>
-          </Tarjeta>
-        </div>
-      </div>
-
-      {confirmar && (
-        <Confirmacion
-          titulo={confirmar === 'rechazar' ? '¿Rechazar esta cotización?' : '¿Cerrar sin venta?'}
-          texto={confirmar === 'rechazar' ? 'No se enviará al cliente. Podrás reabrirla después si cambias de opinión.' : 'Quedará en "Sin venta". Podrás reabrirla si el cliente regresa.'}
-          boton={confirmar === 'rechazar' ? 'Sí, rechazar' : 'Sí, cerrar sin venta'}
-          alConfirmar={() => hacer(confirmar)}
-          alCancelar={() => setConfirmar(null)}
-        />
-      )}
     </div>
-  );
-}
-
-function PasoEnvio({ n, texto, children }: { n: number; texto: string; children: ReactNode }) {
-  return (
-    <li className="flex items-center gap-3">
-      <span className="grid size-7 shrink-0 place-items-center rounded-full bg-white text-sm font-bold text-sky-800 ring-1 ring-sky-200">{n}</span>
-      <div className="flex min-w-0 flex-1 flex-col gap-1">
-        <span className="text-xs text-neutral-600">{texto}</span>
-        {children}
-      </div>
-    </li>
-  );
+    {dialogo && <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onKeyDown={e => { if(e.key === 'Escape' && !ocupado) setDialogo(null); }}><section role="dialog" aria-modal="true" aria-labelledby="titulo-dialogo" className="max-h-[90vh] w-full max-w-lg overflow-auto rounded-xl bg-white p-5"><h2 id="titulo-dialogo" className="mb-4 text-xl font-semibold">{dialogo === 'aprobar' ? 'Registrar pago y aprobar' : dialogo === 'pago' ? 'Registrar otro pago' : dialogo === 'error' ? 'Marcar como Error' : 'No aprobada'}</h2>
+      {(dialogo === 'pago' || dialogo === 'aprobar') ? <div className="grid gap-3">
+        <p>Disponible por pagar: {pesos(dialogo === 'aprobar' ? c.clienteTieneOtraVersion?.total ?? c.totales.total : saldo)}</p>
+        <Campo etiqueta="Monto en pesos *" error={errorDialogo}><input autoFocus className={claseInput} inputMode="decimal" value={monto} onChange={e => setMonto(e.target.value)} /></Campo>
+        <Campo etiqueta="Tipo de pago"><select className={claseInput} value={tipo} onChange={e => setTipo(e.target.value as PagoEntrada['tipo'])}><option value="anticipo">Anticipo</option><option value="total">Total / saldo</option></select></Campo>
+        <Campo etiqueta="Método de pago"><select className={claseInput} value={metodo} onChange={e => setMetodo(e.target.value as PagoEntrada['metodo'])}>{['transferencia','efectivo','tarjeta','deposito','otro'].map(m => <option key={m} value={m}>{m === 'deposito' ? 'Depósito' : m[0].toUpperCase()+m.slice(1)}</option>)}</select></Campo>
+        <Campo etiqueta="Fecha"><input className={claseInput} type="date" value={fecha} onChange={e => setFecha(e.target.value)} /></Campo><Campo etiqueta="Nota del pago"><textarea className={claseInput} value={notaPago} onChange={e => setNotaPago(e.target.value)} /></Campo>
+      </div> : <Campo etiqueta={dialogo === 'error' ? 'Motivo obligatorio. Esta acción es definitiva.' : 'Motivo (opcional)'} error={errorDialogo}><textarea autoFocus className={claseInput} value={motivo} onChange={e => setMotivo(e.target.value)} /></Campo>}
+      <div className="mt-4 flex gap-2"><Boton disabled={ocupado} onClick={() => setDialogo(null)}>Cancelar</Boton><Boton variante="primario" cargando={ocupado} onClick={() => {
+        if(dialogo === 'error' || dialogo === 'no_aprobada') return accion(dialogo,{motivo});
+        const centavos = aCentavos(monto); if(centavos === null || centavos <= 0) { setErrorDialogo('Escribe un monto mayor a cero.'); return; }
+        const pago = {monto:centavos,tipo,metodo,fecha,nota:notaPago};
+        return dialogo === 'aprobar' ? accion('aprobar',{pago}) : ejecutar(`/cotizaciones/${id}/pagos`,pago);
+      }}>Guardar</Boton></div>
+    </section></div>}
+  </div>;
 }
 
 /** Lo que se cotiza, legible en cualquier pantalla. */
@@ -477,28 +192,6 @@ export function VistaHoja({ src }: { src: string }) {
         onLoad={(e) => setAlto(Math.max(1056, e.currentTarget.contentDocument?.documentElement.scrollHeight ?? 1056))}
         style={{ width: 816, height: alto, transform: `scale(${escala})`, transformOrigin: 'top left', border: 0 }}
       />
-    </div>
-  );
-}
-
-function Confirmacion({ titulo, texto, boton, alConfirmar, alCancelar }: { titulo: string; texto: string; boton: string; alConfirmar: () => void; alCancelar: () => void }) {
-  useEffect(() => {
-    const k = (e: KeyboardEvent) => e.key === 'Escape' && alCancelar();
-    window.addEventListener('keydown', k);
-    return () => window.removeEventListener('keydown', k);
-  }, [alCancelar]);
-  return (
-    <div className="fixed inset-0 z-50 grid place-items-center bg-black/40 p-4" onClick={alCancelar}>
-      <div role="dialog" aria-modal="true" aria-label={titulo} className="w-full max-w-sm rounded-xl bg-white p-6 shadow-xl" onClick={(e) => e.stopPropagation()}>
-        <h2 className="font-sans text-lg font-semibold">{titulo}</h2>
-        <p className="mt-2 text-sm text-neutral-600">{texto}</p>
-        <div className="mt-6 flex justify-end gap-2">
-          <Boton onClick={alCancelar}>Cancelar</Boton>
-          <Boton variante="oscuro" onClick={alConfirmar} autoFocus>
-            {boton}
-          </Boton>
-        </div>
-      </div>
     </div>
   );
 }

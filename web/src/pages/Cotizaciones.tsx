@@ -3,17 +3,11 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { Search, LayoutGrid, List, MessageCircle, FileText, Plus, SearchX, X } from 'lucide-react';
 import { api } from '../api.ts';
 import { pesos } from '../../../src/shared/calculo.ts';
-import { ESTADOS, ESTADO_INFO, type Estado } from '../../../src/shared/tipos.ts';
+import { ESTADOS, ESTADO_INFO, ENVIO_INFO, ENVIOS, type Estado } from '../../../src/shared/tipos.ts';
 import { Boton, Cargando, ErrorCarga, EstadoEtiqueta, TituloPagina, Vacio, claseInput, cx, haceCuanto, PUNTO_ESTADO } from '../components/ui.tsx';
 import type { FilaCot } from './Inicio.tsx';
 
-const COLUMNAS: { titulo: string; estados: Estado[]; punto: string; vacio: string }[] = [
-  { titulo: 'Por revisar', estados: ['borrador'], punto: PUNTO_ESTADO.borrador, vacio: 'Nada esperando al dueño.' },
-  { titulo: 'Por enviar', estados: ['aprobada'], punto: PUNTO_ESTADO.aprobada, vacio: 'Nada aprobado sin enviar.' },
-  { titulo: 'Enviadas', estados: ['enviada'], punto: PUNTO_ESTADO.enviada, vacio: 'Ningún cliente pendiente de responder.' },
-  { titulo: 'Ganadas', estados: ['ganada'], punto: PUNTO_ESTADO.ganada, vacio: 'Aquí caen los pedidos aceptados.' },
-  { titulo: 'Cerradas', estados: ['perdida', 'rechazada'], punto: PUNTO_ESTADO.perdida, vacio: 'Sin venta y rechazadas.' },
-];
+const COLUMNAS = ESTADOS.map(e => ({ titulo:e === 'aprobada' ? 'Aprobadas' : e === 'no_aprobada' ? 'No aprobadas' : ESTADO_INFO[e].nombre, estados:[e], punto:PUNTO_ESTADO[e], vacio:'No hay cotizaciones aquí.' }));
 
 type Vista = 'tablero' | 'lista';
 const leerVista = (): Vista => {
@@ -34,7 +28,8 @@ export function Cotizaciones() {
   const [intento, setIntento] = useState(0);
   const [q, setQ] = useState('');
   const [vista, setVista] = useState<Vista>(leerVista);
-  const estado = (params.get('estado') as Estado | null) ?? '';
+  const estadoParam = params.get('estado');
+  const estado = ESTADOS.find(e => e === estadoParam) ?? '';
 
   useEffect(() => {
     let vigente = true;
@@ -65,7 +60,8 @@ export function Cotizaciones() {
     todas?.forEach((c) => (m[c.estado] = (m[c.estado] ?? 0) + 1));
     return m;
   }, [todas]);
-  const filtradas = todas?.filter((c) => !estado || c.estado === estado) ?? [];
+  const envio = params.get('envio') ?? '';
+  const filtradas = todas?.filter(c => (!estado || c.estado === estado) && (!envio || (c.estado === 'espera' && c.envio === envio))) ?? [];
   const verLista = vista === 'lista';
   const limpiarBusqueda = () => setQ('');
 
@@ -185,6 +181,7 @@ export function Cotizaciones() {
         ))}
       </div>
 
+      <div className="flex flex-wrap gap-2" aria-label="Filtrar por sub-paso"><Chip activo={!envio} onClick={() => { const p=new URLSearchParams(params); p.delete('envio'); setParams(p); }}>Todos los sub-pasos</Chip>{ENVIOS.map(e => <Chip key={e} activo={envio === e} onClick={() => setParams({estado:'espera',envio:e})}>{ENVIO_INFO[e]}</Chip>)}</div>
       {cuerpo}
     </div>
   );
@@ -216,6 +213,8 @@ function TarjetaCot({ c }: { c: FilaCot }) {
       ) : (
         c.clienteEmpresa && <div className="truncate text-xs text-neutral-500">{c.clienteNombre}</div>
       )}
+      {c.estado === 'espera' && <span className="mt-2 inline-block rounded-full bg-acento-claro px-2 py-1 text-xs text-acento-texto">{ENVIO_INFO[c.envio]}</span>}
+      {c.requiereFactura ? <span className="ml-2 text-xs text-acento-texto">Factura</span> : null}
       <div className="mt-2 font-display text-lg font-bold tabular-nums">{pesos(c.total)}</div>
       <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-neutral-500">
         <span className="tabular-nums">{c.piezas} piezas</span>·<span className="whitespace-nowrap">{c.folio}</span>
@@ -227,7 +226,7 @@ function TarjetaCot({ c }: { c: FilaCot }) {
       </div>
       <div className="mt-2 flex items-center justify-between gap-2 border-t border-neutral-100 pt-2 text-xs text-neutral-500">
         <span>{haceCuanto(c.actualizado)}</span>
-        {c.estado === 'rechazada' && <EstadoEtiqueta estado={c.estado} />}
+        {c.estado === 'error' && <EstadoEtiqueta estado={c.estado} />}
       </div>
     </Link>
   );
@@ -242,7 +241,7 @@ function Lista({ filas }: { filas: FilaCot[] }) {
             <tr>
               <th className="px-4 py-3 font-medium">Folio</th>
               <th className="px-4 py-3 font-medium">Cliente y evento</th>
-              <th className="px-4 py-3 font-medium">Estado</th>
+              <th className="px-4 py-3 font-medium">Estado</th><th className="px-4 py-3 font-medium">Factura</th>
               <th className="px-4 py-3 text-right font-medium">Piezas</th>
               <th className="px-4 py-3 text-right font-medium">Total</th>
               <th className="px-4 py-3 font-medium">Último cambio</th>
@@ -263,8 +262,8 @@ function Lista({ filas }: { filas: FilaCot[] }) {
                   <div className="text-xs text-neutral-500">{[c.clienteEmpresa ? c.clienteNombre : '', c.titulo !== nombreCliente(c) ? c.titulo : ''].filter(Boolean).join(' · ')}</div>
                 </td>
                 <td className="px-4 py-3">
-                  <EstadoEtiqueta estado={c.estado} />
-                </td>
+                  <EstadoEtiqueta estado={c.estado} />{c.estado === 'espera' && <p className="mt-1 text-xs">{ENVIO_INFO[c.envio]}</p>}
+                </td><td className="px-4 py-3">{c.requiereFactura ? 'Factura' : '—'}</td>
                 <td className="px-4 py-3 text-right tabular-nums">{c.piezas}</td>
                 <td className="px-4 py-3 text-right font-semibold tabular-nums">{pesos(c.total)}</td>
                 <td className="px-4 py-3 text-neutral-500">{haceCuanto(c.actualizado)}</td>

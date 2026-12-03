@@ -5,7 +5,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { calcularTotales, pesos } from '../shared/calculo.ts';
-import type { Contenido } from '../shared/tipos.ts';
+import type { Contenido, ClienteEntrada } from '../shared/tipos.ts';
 
 const raiz = fileURLToPath(new URL('../../', import.meta.url));
 const plantilla = readFileSync(raiz + 'assets/cotizador-plantilla.html', 'utf8');
@@ -75,7 +75,7 @@ export interface DatosHoja {
   folio: string;
   fecha: string; // ISO o 'YYYY-MM-DD HH:MM:SS' (UTC de SQLite)
   atiende?: string;
-  cliente: { nombre: string; empresaEvento: string; telefono: string; correo: string };
+  cliente: ClienteEntrada;
   contenido: Contenido;
   /** Marca de agua para versiones que el dueño no ha aprobado */
   borrador?: boolean;
@@ -132,7 +132,7 @@ export function hojaHTML(d: DatosHoja, cfg: ConfigHoja = config()): string {
 
   const sheet = `<div class="sh"><img src="${LOGO}" alt="SILKKA"><div class="tt"><h2>COTIZACIÓN</h2><div class="fo">Folio <b>${t(d.folio)}</b></div></div></div>
   ${contact ? `<div class="cbar">${contact}</div>` : ''}
-  <div class="meta"><div class="cl"><h3>${t(cl.empresaEvento || cl.nombre) || '&nbsp;'}</h3>${cl.empresaEvento && cl.nombre ? `<p><span>Contacto</span><b>${t(cl.nombre)}</b></p>` : ''}${cl.telefono ? `<p><span>Teléfono</span>${t(cl.telefono)}</p>` : ''}${cl.correo ? `<p><span>Correo</span>${t(cl.correo)}</p>` : ''}</div>
+  <div class="meta"><div class="cl"><h3>${t(cl.empresaEvento || cl.nombre) || '&nbsp;'}</h3>${cl.empresaEvento && cl.nombre ? `<p><span>Contacto</span><b>${t(cl.nombre)}</b></p>` : ''}${cl.telefono ? `<p><span>Teléfono</span>${t(cl.telefono)}</p>` : ''}${cl.requiereFactura ? `<p><span>Razón social</span>${t(cl.razonSocial)}</p><p><span>RFC</span>${t(cl.rfc)}</p>` : ''}${cl.correo ? `<p><span>Correo</span>${t(cl.correo)}</p>` : ''}</div>
   <div class="dt"><span>Fecha</span><b>${t(fecha(f))}</b><span>Válida hasta</span><b>${t(fecha(vence))}</b>${d.atiende ? `<span>Atiende</span><b>${t(d.atiende)}</b>` : ''}${c.entrega ? `<span>Entrega</span><b>${t(c.entrega)}</b>` : ''}</div></div>
   <table class="tb"><thead><tr><th style="width:30px">#</th><th>Producto</th><th>Técnica</th><th class="n">Cant.</th><th class="n">P. unitario</th><th class="n">Importe</th></tr></thead><tbody>
   ${filas

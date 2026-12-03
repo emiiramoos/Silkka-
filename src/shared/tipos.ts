@@ -1,17 +1,16 @@
 import { z } from 'zod';
+import { REGIMENES, USOS_CFDI } from './sat.ts';
 
-/** Estados de una cotización, en el orden en que normalmente avanzan. */
-export const ESTADOS = ['borrador', 'aprobada', 'enviada', 'ganada', 'perdida', 'rechazada'] as const;
+export const ESTADOS = ['espera', 'aprobada', 'no_aprobada', 'error'] as const;
 export type Estado = (typeof ESTADOS)[number];
-
-/** Textos que ve el equipo: nombre corto y una explicación sencilla. */
+export const ENVIOS = ['revision', 'lista', 'enviada'] as const;
+export type Envio = (typeof ENVIOS)[number];
+export const ENVIO_INFO = { revision: 'Falta visto bueno', lista: 'Lista para enviar', enviada: 'Enviada' };
 export const ESTADO_INFO: Record<Estado, { nombre: string; ayuda: string }> = {
-  borrador: { nombre: 'Por revisar', ayuda: 'Esperando que el dueño la revise. El cliente todavía no la ve.' },
-  aprobada: { nombre: 'Lista para enviar', ayuda: 'El dueño la aprobó. Falta mandarla al cliente.' },
-  enviada: { nombre: 'Enviada', ayuda: 'El cliente ya la tiene. Esperando su respuesta.' },
-  ganada: { nombre: 'Ganada', ayuda: 'El cliente aceptó. ¡A producción!' },
-  perdida: { nombre: 'Sin venta', ayuda: 'El cliente no aceptó o no respondió.' },
-  rechazada: { nombre: 'Rechazada por el dueño', ayuda: 'El dueño decidió no enviarla.' },
+  espera: { nombre: 'En espera', ayuda: 'Pendiente de revisión, envío o respuesta del cliente.' },
+  aprobada: { nombre: 'Aprobada', ayuda: 'El cliente pagó. Pedido confirmado.' },
+  no_aprobada: { nombre: 'No aprobada', ayuda: 'El cliente no compró. Se puede reabrir.' },
+  error: { nombre: 'Error', ayuda: 'Captura incorrecta. Crea una cotización corregida.' },
 };
 
 export const ORIGENES = ['manual', 'whatsapp'] as const;
@@ -63,27 +62,63 @@ export const contenidoSchema = z.object({
 });
 export type Contenido = z.infer<typeof contenidoSchema>;
 
-export const clienteSchema = z.object({
+export const fiscalSchema = z.object({
+  requiereFactura: z.boolean().default(false),
+  rfc: z.string().trim().default(''),
+  razonSocial: z.string().trim().default(''),
+  regimenFiscal: z.string().default(''),
+  cpFiscal: z.string().trim().default(''),
+  usoCfdi: z.string().default(''),
+  correoFacturacion: z.string().trim().default(''),
+});
+const validarFiscal = (c: z.infer<typeof fiscalSchema>, ctx: z.RefinementCtx) => {
+  if (!c.requiereFactura) return;
+  const reglas: [keyof typeof c, boolean, string][] = [
+    ['rfc', /^[A-ZÑ&]{3,4}\d{6}[A-Z0-9]{3}$/.test(c.rfc), 'Escribe un RFC válido en mayúsculas (12 o 13 caracteres)'],
+    ['razonSocial', !!c.razonSocial, 'Escribe la razón social'],
+    ['regimenFiscal', c.regimenFiscal in REGIMENES, 'Elige un régimen fiscal'],
+    ['cpFiscal', /^\d{5}$/.test(c.cpFiscal), 'El código postal fiscal debe tener 5 dígitos'],
+    ['usoCfdi', c.usoCfdi in USOS_CFDI, 'Elige un uso de CFDI'],
+    ['correoFacturacion', z.email().safeParse(c.correoFacturacion).success, 'Escribe un correo válido para facturas'],
+  ];
+  for (const [campo, valido, mensaje] of reglas) if (!valido) ctx.addIssue({ code: 'custom', path: [campo], message: mensaje });
+};
+export const clienteSchema = fiscalSchema.extend({
   nombre: z.string().trim().min(1, 'Escribe el nombre del cliente'),
   empresaEvento: z.string().trim().default(''),
   telefono: z.string().trim().default(''),
   correo: z.string().trim().default(''),
-});
+}).superRefine(validarFiscal);
 export type ClienteEntrada = z.infer<typeof clienteSchema>;
-
 export const nuevaCotizacionSchema = z.object({
-  cliente: clienteSchema,
+  cliente: clienteSchema.optional(),
+  clienteId: z.number().int().positive().optional(),
+  guardarCliente: z.boolean().default(false),
+  publicoGeneral: z.boolean().default(false),
+  reemplazaA: z.number().int().positive().optional(),
   titulo: z.string().trim().default(''),
   contenido: contenidoSchema,
   asignadoA: z.number().int().nullable().optional(),
-});
-
-/** Lo que manda la automatización (agente de WhatsApp). */
+}).strict();
+export const editarCotizacionSchema = z.object({
+  contenido: contenidoSchema,
+  asignadoA: z.number().int().nullable().optional(),
+  version: z.number().int().positive(),
+}).strict();
 export const cotizacionAutomaticaSchema = nuevaCotizacionSchema.extend({
+  fiscal: fiscalSchema.extend({ requiereFactura:z.boolean().default(true) }).superRefine(validarFiscal).optional(),
   referenciaExterna: z.string().trim().min(1).optional(),
   disenoUrl: z.string().url().optional(),
   ficha: z.unknown().optional(),
 });
+export const pagoSchema = z.object({
+  monto: centavos.refine(n => n > 0, 'El pago debe ser mayor a cero'),
+  tipo: z.enum(['anticipo', 'total']),
+  metodo: z.enum(['transferencia', 'efectivo', 'tarjeta', 'deposito', 'otro']),
+  fecha: z.iso.date('Escribe una fecha válida'),
+  nota: z.string().trim().default(''),
+}).strict();
+export type PagoEntrada = z.infer<typeof pagoSchema>;
 
 export interface Totales {
   piezas: number;

@@ -89,28 +89,28 @@ describe('flujo de aprobación', () => {
     expect([a.json.folio, b.json.folio]).toEqual(['SLK-0001', 'SLK-0002']);
   });
 
-  it('el equipo no puede aprobar; el dueño sí', async () => {
+  it('solo el dueño puede dar visto bueno', async () => {
     const { json } = await pedir('equipo', 'POST', '/api/cotizaciones', nueva);
-    expect((await pedir('equipo', 'POST', `/api/cotizaciones/${json.id}/accion`, { accion: 'aprobar', version: 1 })).status).toBe(403);
-    expect((await pedir('dueno', 'POST', `/api/cotizaciones/${json.id}/accion`, { accion: 'aprobar', version: 1 })).status).toBe(200);
+    expect((await pedir('equipo', 'POST', `/api/cotizaciones/${json.id}/accion`, { accion: 'visto_bueno', version: 1 })).status).toBe(403);
+    expect((await pedir('dueno', 'POST', `/api/cotizaciones/${json.id}/accion`, { accion: 'visto_bueno', version: 1 })).status).toBe(200);
     expect((await pedir('equipo', 'POST', `/api/cotizaciones/${json.id}/accion`, { accion: 'enviar', version: 1 })).status).toBe(200);
   });
 
   it('no se puede enviar sin aprobación, y editar obliga a aprobar de nuevo', async () => {
     const { json } = await pedir('equipo', 'POST', '/api/cotizaciones', nueva);
     expect((await pedir('equipo', 'POST', `/api/cotizaciones/${json.id}/accion`, { accion: 'enviar', version: 1 })).status).toBe(409);
-    await pedir('dueno', 'POST', `/api/cotizaciones/${json.id}/accion`, { accion: 'aprobar', version: 1 });
- await pedir('equipo', 'PUT', `/api/cotizaciones/${json.id}`, { ...nueva, version: 1 });
+    await pedir('dueno', 'POST', `/api/cotizaciones/${json.id}/accion`, { accion: 'visto_bueno', version: 1 });
+ await pedir('equipo', 'PUT', `/api/cotizaciones/${json.id}`, { contenido:nueva.contenido, version: 1 });
     const q = (await pedir('equipo', 'GET', `/api/cotizaciones/${json.id}`)).json;
-    expect(q.estado).toBe('borrador');
+    expect(q.estado).toBe('espera');
     expect(q.version).toBe(2);
     expect((await pedir('equipo', 'POST', `/api/cotizaciones/${json.id}/accion`, { accion: 'enviar', version: 2 })).status).toBe(409);
   });
 
   it('no aprueba una versión vieja', async () => {
     const { json } = await pedir('equipo', 'POST', '/api/cotizaciones', nueva);
-    await pedir('equipo', 'PUT', `/api/cotizaciones/${json.id}`, { ...nueva, version: 1 });
-    const r = await pedir('dueno', 'POST', `/api/cotizaciones/${json.id}/accion`, { accion: 'aprobar', version: 1 });
+    await pedir('equipo', 'PUT', `/api/cotizaciones/${json.id}`, { contenido:nueva.contenido, version: 1 });
+    const r = await pedir('dueno', 'POST', `/api/cotizaciones/${json.id}/accion`, { accion: 'visto_bueno', version: 1 });
     expect(r.status).toBe(409);
   });
 
@@ -136,16 +136,16 @@ describe('flujo de aprobación', () => {
 
   it('una edición con versión vieja no pisa cambios', async () => {
     const { json } = await pedir('equipo', 'POST', '/api/cotizaciones', nueva);
-    expect((await pedir('equipo', 'PUT', `/api/cotizaciones/${json.id}`, { ...nueva, version: 1 })).status).toBe(200);
-    expect((await pedir('dueno', 'PUT', `/api/cotizaciones/${json.id}`, { ...nueva, version: 1 })).status).toBe(409);
+    expect((await pedir('equipo', 'PUT', `/api/cotizaciones/${json.id}`, { contenido:nueva.contenido, version: 1 })).status).toBe(200);
+    expect((await pedir('dueno', 'PUT', `/api/cotizaciones/${json.id}`, { contenido:nueva.contenido, version: 1 })).status).toBe(409);
   });
 
   it('reabrir invalida aprobaciones de pestañas viejas', async () => {
     const { json } = await pedir('equipo', 'POST', '/api/cotizaciones', nueva);
-    await pedir('dueno', 'POST', `/api/cotizaciones/${json.id}/accion`, { accion: 'rechazar', version: 1 });
+    await pedir('dueno', 'POST', `/api/cotizaciones/${json.id}/accion`, { accion: 'no_aprobada', version: 1 });
     await pedir('equipo', 'POST', `/api/cotizaciones/${json.id}/accion`, { accion: 'reabrir', version: 1 });
-    expect((await pedir('dueno', 'POST', `/api/cotizaciones/${json.id}/accion`, { accion: 'aprobar', version: 1 })).status).toBe(409);
-    expect((await pedir('dueno', 'POST', `/api/cotizaciones/${json.id}/accion`, { accion: 'aprobar', version: 2 })).status).toBe(200);
+    expect((await pedir('dueno', 'POST', `/api/cotizaciones/${json.id}/accion`, { accion: 'visto_bueno', version: 1 })).status).toBe(409);
+    expect((await pedir('dueno', 'POST', `/api/cotizaciones/${json.id}/accion`, { accion: 'visto_bueno', version: 2 })).status).toBe(200);
   });
 
   const hoja = (id: number, v: number, tipo = 'hoja') => app.request(`/api/cotizaciones/${id}/${tipo}?v=${v}`, { headers: { cookie: cookies.equipo } });
@@ -153,9 +153,9 @@ describe('flujo de aprobación', () => {
   it('la hoja lleva marca de borrador hasta que se aprueba, y no sirve con versión vieja', async () => {
     const { json } = await pedir('equipo', 'POST', '/api/cotizaciones', nueva);
     expect(await (await hoja(json.id, 1)).text()).toContain('BORRADOR');
-    await pedir('dueno', 'POST', `/api/cotizaciones/${json.id}/accion`, { accion: 'aprobar', version: 1 });
+    await pedir('dueno', 'POST', `/api/cotizaciones/${json.id}/accion`, { accion: 'visto_bueno', version: 1 });
     expect(await (await hoja(json.id, 1)).text()).not.toContain('BORRADOR');
-    await pedir('equipo', 'PUT', `/api/cotizaciones/${json.id}`, { ...nueva, version: 1 });
+    await pedir('equipo', 'PUT', `/api/cotizaciones/${json.id}`, { contenido:nueva.contenido, version: 1 });
     expect((await hoja(json.id, 1)).status).toBe(409);
   });
 
@@ -167,7 +167,7 @@ describe('flujo de aprobación', () => {
   it('una versión aprobada conserva el banco con el que se aprobó', async () => {
     process.env.SILKKA_BANCO = 'Banco Uno';
     const { json } = await pedir('equipo', 'POST', '/api/cotizaciones', nueva);
-    await pedir('dueno', 'POST', `/api/cotizaciones/${json.id}/accion`, { accion: 'aprobar', version: 1 });
+    await pedir('dueno', 'POST', `/api/cotizaciones/${json.id}/accion`, { accion: 'visto_bueno', version: 1 });
     process.env.SILKKA_BANCO = 'Banco Dos';
     const html = await (await hoja(json.id, 1)).text();
     delete process.env.SILKKA_BANCO;
@@ -177,20 +177,20 @@ describe('flujo de aprobación', () => {
 
   it('si el cliente acepta la versión enviada mientras se prepara otra, se registra sobre la enviada', async () => {
     const { json } = await pedir('equipo', 'POST', '/api/cotizaciones', nueva);
-    const accion = (quien: string, accion: string, version: number) => pedir(quien, 'POST', `/api/cotizaciones/${json.id}/accion`, { accion, version });
-    await accion('dueno', 'aprobar', 1);
+    const accion = (quien: string, accion: string, version: number) => pedir(quien, 'POST', `/api/cotizaciones/${json.id}/accion`, { accion, version, ...(accion === 'aprobar' ? {pago:{monto:406000,tipo:'anticipo',metodo:'transferencia',fecha:'2026-12-03'}} : {}) });
+    await accion('dueno', 'visto_bueno', 1);
     await accion('equipo', 'enviar', 1);
-    const cambio = { ...nueva, contenido: contenido({ descuentoPct: 10 }), version: 1 };
+    const cambio = { contenido: contenido({ descuentoPct: 10 }), version: 1 };
     await pedir('equipo', 'PUT', `/api/cotizaciones/${json.id}`, cambio);
     let q = (await pedir('equipo', 'GET', `/api/cotizaciones/${json.id}`)).json;
-    expect(q.estado).toBe('borrador');
+    expect(q.estado).toBe('espera');
     expect(q.clienteTieneOtraVersion).toEqual({ version: 1, total: 812000 });
     // El cliente todavía puede descargar (y el equipo reenviar) la versión que recibió
     expect((await hoja(json.id, 1, 'pdf')).status).not.toBe(409);
     expect((await hoja(json.id, 2, 'pdf')).status).toBe(403);
-    expect((await accion('equipo', 'ganada', 2)).status).toBe(200);
+    expect((await accion('equipo', 'aprobar', 2)).status).toBe(200);
     q = (await pedir('equipo', 'GET', `/api/cotizaciones/${json.id}`)).json;
-    expect(q.estado).toBe('ganada');
+    expect(q.estado).toBe('aprobada');
     expect(q.totales.total).toBe(812000);
     expect(q.version).toBe(3);
   });
@@ -230,7 +230,7 @@ describe('flujo de aprobación', () => {
 
   it('bloquea solicitudes de otro sitio y usuarios desactivados', async () => {
     const { json } = await pedir('equipo', 'POST', '/api/cotizaciones', nueva);
-    const ataque = await pedir('dueno', 'POST', `/api/cotizaciones/${json.id}/accion`, { accion: 'aprobar', version: 1 }, { origin: 'https://malo.com', host: 'localhost' });
+    const ataque = await pedir('dueno', 'POST', `/api/cotizaciones/${json.id}/accion`, { accion: 'visto_bueno', version: 1 }, { origin: 'https://malo.com', host: 'localhost' });
     expect(ataque.status).toBe(403);
     const equipoId = (await pedir('dueno', 'GET', '/api/usuarios')).json.find((u: any) => u.rol === 'equipo').id;
     await pedir('dueno', 'POST', `/api/usuarios/${equipoId}/activo`, { activo: false });
@@ -242,6 +242,148 @@ describe('flujo de aprobación', () => {
     expect(r.status).toBe(401);
   });
 
+
+  const pago = { monto:406000, tipo:'anticipo', metodo:'transferencia', fecha:'2026-12-03' };
+  const fiscal = { requiereFactura:true, rfc:'SDE260101AB1', razonSocial:'SILKKA DEMOSTRACION SA DE CV', regimenFiscal:'601', cpFiscal:'77500', usoCfdi:'G03', correoFacturacion:'facturas@ejemplo.mx' };
+  it('el folio es fijo y no se reutiliza aunque se borre la última cotización', async () => {
+    const a = (await pedir('equipo','POST','/api/cotizaciones',nueva)).json;
+    expect((await pedir('equipo','PUT',`/api/cotizaciones/${a.id}`,{contenido:nueva.contenido,version:1,folio:'SLK-9999'})).status).toBe(400);
+    expect((await pedir('equipo','POST','/api/cotizaciones',{...nueva,folio:'SLK-9999'})).status).toBe(400);
+    db.prepare('DELETE FROM cotizaciones WHERE id=?').run(a.id);
+    expect((await pedir('equipo','POST','/api/cotizaciones',nueva)).json.folio).toBe('SLK-0002');
+  });
+  it('PUT rechaza cliente y clienteId sin crear versión ni cambiar la copia', async () => {
+    const a = (await pedir('equipo','POST','/api/cotizaciones',nueva)).json;
+    for (const cambio of [{cliente:nueva.cliente},{clienteId:1}]) {
+      const r = await pedir('equipo','PUT',`/api/cotizaciones/${a.id}`,{contenido:nueva.contenido,version:1,...cambio});
+      expect(r.status).toBe(400); expect(r.json.error).toContain('cliente');
+    }
+    expect((await pedir('equipo','GET',`/api/cotizaciones/${a.id}`)).json.version).toBe(1);
+  });
+  it('los clientes ocasionales no se fusionan ni aparecen en Clientes, y pueden guardarse después', async () => {
+    const a = (await pedir('equipo','POST','/api/cotizaciones',nueva)).json;
+    await pedir('equipo','POST','/api/cotizaciones',nueva);
+    const publico = (await pedir('equipo','POST','/api/cotizaciones',{publicoGeneral:true,contenido:nueva.contenido})).json;
+    expect((await pedir('equipo','GET','/api/clientes')).json).toEqual([]);
+    expect(db.prepare('SELECT id FROM clientes').all()).toHaveLength(3);
+    const c = (await pedir('equipo','GET',`/api/cotizaciones/${a.id}`)).json.cliente;
+    await pedir('equipo','POST',`/api/clientes/${c.id}/guardar`,{});
+    expect((await pedir('equipo','GET','/api/clientes')).json).toHaveLength(1);
+    expect((await pedir('equipo','GET',`/api/cotizaciones/${publico.id}`)).json.cliente.guardado).toBe(0);
+    migrar(db);
+    expect((await pedir('equipo','GET','/api/clientes')).json).toHaveLength(1);
+  });
+  it('automatización reutiliza cliente guardado por últimos diez dígitos sin modificar su ficha', async () => {
+    const cl = (await pedir('equipo','POST','/api/clientes',{...nueva.cliente,...fiscal})).json;
+    const h = {authorization:'Bearer token-de-prueba-123'};
+    const a = await pedir(null,'POST','/api/v1/cotizaciones',{...nueva,cliente:{...nueva.cliente,nombre:'Otro',telefono:'+52 9981234567'}},h);
+    const c = (await pedir('equipo','GET',`/api/cotizaciones/${a.json.id}`)).json;
+    expect(c.cliente.id).toBe(cl.id); expect(c.cliente.nombre).toBe('Ana'); expect(c.cliente.rfc).toBe(fiscal.rfc);
+    expect((await pedir('equipo','GET','/api/clientes/buscar-telefono?tel=529981234567')).json.id).toBe(cl.id);
+    expect((await pedir('equipo','GET','/api/clientes/buscar-telefono?tel=123')).json).toBeNull();
+    const ocasional = await pedir(null,'POST','/api/v1/cotizaciones',{...nueva,cliente:{...nueva.cliente,telefono:'9989999999'}},h);
+    expect((await pedir('equipo','GET',`/api/cotizaciones/${ocasional.json.id}`)).json.cliente.guardado).toBe(0);
+    expect((await pedir('equipo','GET','/api/clientes')).json).toHaveLength(1);
+  });
+  it('valida RFC y datos fiscales, los congela y permite buscar por RFC', async () => {
+    expect((await pedir('equipo','POST','/api/clientes',{...nueva.cliente,...fiscal,rfc:'INVALIDO'})).status).toBe(400);
+    expect((await pedir('equipo','POST','/api/clientes',{...nueva.cliente,...fiscal,cpFiscal:'7750'})).status).toBe(400);
+    const cl = (await pedir('equipo','POST','/api/clientes',{...nueva.cliente,...fiscal})).json;
+    const a = (await pedir('equipo','POST','/api/cotizaciones',{clienteId:cl.id,contenido:nueva.contenido})).json;
+    expect((await pedir('equipo','PUT',`/api/clientes/${cl.id}`,{...nueva.cliente,...fiscal,razonSocial:'OTRA EMPRESA'})).status).toBe(200);
+    expect((await pedir('equipo','GET',`/api/cotizaciones/${a.id}`)).json.cliente.razonSocial).toBe(fiscal.razonSocial);
+    expect((await pedir('equipo','GET','/api/clientes?q=SDE260101AB1&factura=si')).json).toHaveLength(1);
+    expect((await pedir('equipo','GET','/api/clientes?factura=no')).json).toHaveLength(0);
+    const html = await (await hoja(a.id,1)).text(); expect(html).toContain('Razón social'); expect(html).toContain(fiscal.rfc);
+  });
+  it('aprobar exige visto bueno y pago; los pagos no pueden superar el total', async () => {
+    const a = (await pedir('equipo','POST','/api/cotizaciones',nueva)).json;
+    const accion = (body:unknown) => pedir('equipo','POST',`/api/cotizaciones/${a.id}/accion`,body);
+    expect((await accion({accion:'aprobar',version:1,pago})).status).toBe(409);
+    await pedir('dueno','POST',`/api/cotizaciones/${a.id}/accion`,{accion:'visto_bueno',version:1});
+    expect((await accion({accion:'aprobar',version:1})).status).toBe(400);
+    expect((await accion({accion:'aprobar',version:1,pago:{...pago,monto:812001}})).status).toBe(400);
+    expect((await pedir('equipo','GET',`/api/cotizaciones/${a.id}`)).json.estado).toBe('espera');
+    expect((await accion({accion:'aprobar',version:1,pago})).status).toBe(200);
+    expect((await pedir('equipo','POST',`/api/cotizaciones/${a.id}/pagos`,{...pago,monto:406001})).status).toBe(400);
+    expect((await pedir('equipo','POST',`/api/cotizaciones/${a.id}/pagos`,{...pago,tipo:'total'})).status).toBe(201);
+    const c = (await pedir('equipo','GET',`/api/cotizaciones/${a.id}`)).json;
+    expect(c.pagado).toBe(c.totales.total); expect(c.pagos).toHaveLength(2);
+    expect(c.eventos.filter((e:any) => e.tipo === 'pago')).toHaveLength(2);
+    expect(c.pagos[0].usuario).toBe('Caro');
+    expect((await accion({accion:'error',version:1,motivo:'No permitido'})).status).toBe(409);
+    expect((await pedir('equipo','PUT',`/api/cotizaciones/${a.id}`,{contenido:nueva.contenido,version:1})).status).toBe(409);
+  });
+  it('Error exige motivo, es definitivo y una corregida conserva productos con folio nuevo', async () => {
+    const a = (await pedir('equipo','POST','/api/cotizaciones',nueva)).json;
+    const ruta = `/api/cotizaciones/${a.id}/accion`;
+    expect((await pedir('equipo','POST',ruta,{accion:'error',version:1})).status).toBe(400);
+    expect((await pedir('equipo','POST',ruta,{accion:'error',version:1,motivo:'Cliente incorrecto'})).status).toBe(200);
+    expect((await pedir('equipo','POST',ruta,{accion:'reabrir',version:1})).status).toBe(409);
+    const origen = (await pedir('equipo','GET',`/api/cotizaciones/${a.id}`)).json;
+    const b = (await pedir('equipo','POST','/api/cotizaciones',{cliente:{nombre:'Correcto'},contenido:origen.contenido,reemplazaA:a.id})).json;
+    const corregida = (await pedir('equipo','GET',`/api/cotizaciones/${b.id}`)).json;
+    expect(b.folio).not.toBe(a.folio); expect(corregida.contenido).toEqual(origen.contenido); expect(corregida.cliente.nombre).toBe('Correcto');
+    expect(corregida.eventos.some((e:any) => e.mensaje === `Reemplaza a ${a.folio}`)).toBe(true);
+    expect((await pedir('equipo','GET',`/api/cotizaciones/${a.id}`)).json.eventos.some((e:any) => e.mensaje === `Corregida en ${b.folio}`)).toBe(true);
+  });
+  it('migra estados viejos una sola vez, conserva clientes y no inventa pagos', async () => {
+    const estados = ['borrador','aprobada','enviada','ganada','perdida','rechazada'];
+    for(const estado of estados) {
+      const a = (await pedir('equipo','POST','/api/cotizaciones',nueva)).json;
+      db.prepare('UPDATE cotizaciones SET estado=? WHERE id=?').run(estado,a.id);
+    }
+    db.exec('ALTER TABLE cotizaciones DROP COLUMN envio; ALTER TABLE cotizaciones DROP COLUMN motivo; ALTER TABLE cotizaciones DROP COLUMN reemplaza_a; ALTER TABLE clientes DROP COLUMN guardado;');
+    migrar(db);
+    expect(db.prepare('SELECT estado,envio FROM cotizaciones ORDER BY id').all()).toEqual([
+      {estado:'espera',envio:'revision'},{estado:'espera',envio:'lista'},{estado:'espera',envio:'enviada'},
+      {estado:'aprobada',envio:'revision'},{estado:'no_aprobada',envio:'revision'},{estado:'no_aprobada',envio:'revision'}]);
+    expect((await pedir('equipo','GET','/api/clientes')).json).toHaveLength(6);
+    migrar(db); expect((await pedir('equipo','GET','/api/cotizaciones/4')).json.estado).toBe('aprobada');
+    expect(db.prepare('SELECT * FROM pagos').all()).toHaveLength(0);
+  });
+
+  it('un alta manual nunca reutiliza por teléfono a un cliente guardado', async () => {
+    const cl = (await pedir('equipo','POST','/api/clientes',nueva.cliente)).json;
+    const a = (await pedir('equipo','POST','/api/cotizaciones',nueva)).json;
+    expect((await pedir('equipo','GET',`/api/cotizaciones/${a.id}`)).json.cliente.id).not.toBe(cl.id);
+    expect((await pedir('equipo','GET','/api/clientes')).json).toHaveLength(1);
+  });
+  it('la automatización acepta fiscal y guardarCliente; rechaza RFC y fechas inválidas', async () => {
+    const h = {authorization:'Bearer token-de-prueba-123'};
+    const {requiereFactura:_,...datosFiscales} = fiscal;
+    const a = await pedir(null,'POST','/api/v1/cotizaciones',{...nueva,fiscal:datosFiscales,guardarCliente:true},h);
+    expect(a.status).toBe(201);
+    const c = (await pedir('equipo','GET',`/api/cotizaciones/${a.json.id}`)).json;
+    expect(c.cliente.requiereFactura).toBe(true); expect(c.cliente.guardado).toBe(1);
+    expect((await pedir(null,'POST','/api/v1/cotizaciones',{...nueva,fiscal:{...datosFiscales,rfc:'mal'}},h)).status).toBe(400);
+    await pedir('dueno','POST',`/api/cotizaciones/${a.json.id}/accion`,{accion:'visto_bueno',version:1});
+    for(const cambio of [{fecha:'2026-02-30'},{monto:0},{monto:-1},{monto:1.5}])
+      expect((await pedir('equipo','POST',`/api/cotizaciones/${a.json.id}/accion`,{accion:'aprobar',version:1,pago:{...pago,...cambio}})).status).toBe(400);
+  });
+  it('si falla el pago sobre la enviada, restaura toda la transacción sin perder la versión en preparación', async () => {
+    const a = (await pedir('equipo','POST','/api/cotizaciones',nueva)).json;
+    const ruta = `/api/cotizaciones/${a.id}`;
+    await pedir('dueno','POST',ruta+'/accion',{accion:'visto_bueno',version:1});
+    await pedir('equipo','POST',ruta+'/accion',{accion:'enviar',version:1});
+    await pedir('equipo','PUT',ruta,{contenido:contenido({descuentoPct:20}),version:1});
+    expect((await pedir('equipo','POST',ruta+'/accion',{accion:'aprobar',version:2,pago:{...pago,monto:900000}})).status).toBe(400);
+    const c = (await pedir('equipo','GET',ruta)).json;
+    expect(c.version).toBe(2); expect(c.contenido.descuentoPct).toBe(20); expect(c.estado).toBe('espera'); expect(c.pagos).toEqual([]);
+    expect(db.prepare('SELECT version FROM versiones WHERE cotizacion_id=?').all(a.id)).toHaveLength(2);
+  });
+  it('el resumen suma pagos por fecha y los filtros separan los sub-pasos', async () => {
+    const a = (await pedir('equipo','POST','/api/cotizaciones',nueva)).json;
+    const ruta = `/api/cotizaciones/${a.id}/accion`;
+    expect((await pedir('equipo','GET','/api/cotizaciones?estado=espera&envio=revision')).json).toHaveLength(1);
+    await pedir('dueno','POST',ruta,{accion:'visto_bueno',version:1});
+    expect((await pedir('equipo','GET','/api/cotizaciones?estado=espera&envio=revision')).json).toHaveLength(0);
+    expect((await pedir('equipo','GET','/api/cotizaciones?envio=lista')).json).toHaveLength(1);
+    const hoy = new Date().toISOString().slice(0,10);
+    await pedir('equipo','POST',ruta,{accion:'aprobar',version:1,pago:{...pago,fecha:'2020-01-01'}});
+    await pedir('equipo','POST',`/api/cotizaciones/${a.id}/pagos`,{...pago,fecha:hoy});
+    expect((await pedir('equipo','GET','/api/resumen')).json.cobradoMes).toEqual({n:1,monto:406000});
+  });
   it('sin sesión no se ve nada', async () => {
     expect((await pedir(null, 'GET', '/api/cotizaciones')).status).toBe(401);
   });

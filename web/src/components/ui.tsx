@@ -62,21 +62,10 @@ export const claseInput =
   'w-full min-h-11 rounded-xl border border-neutral-300 bg-white px-3 py-2 text-[16px] outline-none focus:border-acento focus:ring-2 focus:ring-acento/20 placeholder:text-neutral-400 aria-[invalid=true]:border-red-400 aria-[invalid=true]:ring-red-100';
 
 const COLOR_ESTADO: Record<Estado, string> = {
-  borrador: 'bg-amber-100 text-amber-800 ring-amber-200',
-  aprobada: 'bg-sky-100 text-sky-800 ring-sky-200',
-  enviada: 'bg-violet-100 text-violet-800 ring-violet-200',
-  ganada: 'bg-emerald-100 text-emerald-800 ring-emerald-200',
-  perdida: 'bg-neutral-200 text-neutral-700 ring-neutral-300',
-  rechazada: 'bg-red-100 text-red-700 ring-red-200',
+  espera:'bg-amber-100 text-amber-800 ring-amber-200', aprobada:'bg-emerald-100 text-emerald-800 ring-emerald-200',
+  no_aprobada:'bg-neutral-100 text-neutral-700 ring-neutral-300', error:'bg-neutral-200 text-neutral-600 ring-neutral-300',
 };
-export const PUNTO_ESTADO: Record<Estado, string> = {
-  borrador: 'bg-amber-500',
-  aprobada: 'bg-sky-500',
-  enviada: 'bg-violet-500',
-  ganada: 'bg-emerald-500',
-  perdida: 'bg-neutral-400',
-  rechazada: 'bg-red-500',
-};
+export const PUNTO_ESTADO: Record<Estado, string> = { espera:'bg-amber-500', aprobada:'bg-emerald-500', no_aprobada:'bg-neutral-400', error:'bg-neutral-500' };
 
 export function EstadoEtiqueta({ estado, grande }: { estado: Estado; grande?: boolean }) {
   return (

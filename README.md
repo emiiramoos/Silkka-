@@ -4,37 +4,76 @@
 
 Sistema web para que tú y tu equipo **guarden, revisen, aprueben y den seguimiento** a todas las cotizaciones. Funciona en computadora y en celular.
 
-Más adelante, el agente de WhatsApp va a crear cotizaciones **solo**, y caerán aquí como "Por revisar" para que el dueño las apruebe (ver [Conexión con la automatización](#conexión-con-la-automatización)).
-
 ## Cómo funciona (para el equipo)
 
-Cada cotización avanza así:
+Al crear una cotización, elige **Cliente guardado**, **Cliente nuevo** o **Público en general**.
+Un cliente nuevo solo aparece en Clientes si marcas **Guardar cliente para futuras compras**.
+Si su WhatsApp coincide con uno guardado, aparece un aviso para elegirlo. Las altas manuales
+nunca fusionan clientes por teléfono. También puedes guardar al cliente después, desde su cotización.
 
-| Paso | Estado | Qué significa | Quién actúa |
-|---|---|---|---|
-| 1 | **Por revisar** | Se creó (a mano o desde WhatsApp). El cliente todavía no la ve. | El dueño la **aprueba**, la **edita** o la **rechaza**. |
-| 2 | **Lista para enviar** | El dueño ya dio el visto bueno. | Cualquiera descarga el PDF, lo manda por WhatsApp y pulsa **"Marcar como enviada"**. |
-| 3 | **Enviada** | El cliente ya la tiene. | Cuando responda: **"Marcar como ganada"** o **"Cerrar sin venta"**. |
-| 4 | **Ganada** / **Sin venta** | Se cerró. | Si el cliente regresa, se puede **reabrir**. |
+| Estado | Qué significa |
+|---|---|
+| **En espera** | Tiene uno de tres sub-pasos: **Falta visto bueno → Lista para enviar → Enviada**. |
+| **Aprobada** | El cliente pagó anticipo o total. El pedido está confirmado. |
+| **No aprobada** | El cliente no compró. Se puede reabrir con una nueva versión. |
+| **Error** | Se capturó mal. Exige motivo y es definitivo. Usa **Crear cotización corregida**. |
 
-Reglas que el sistema hace cumplir siempre:
-
-- **Solo el dueño aprueba o rechaza.** Una cotización no se puede marcar como enviada si no está aprobada.
-- **Si alguien edita una cotización aprobada, regresa a "Por revisar"** y hay que aprobarla de nuevo.
-- Si dos personas tienen abierta la misma cotización y una la cambia, la otra no puede aprobar la versión vieja.
-- **El servidor solo genera el PDF de versiones aprobadas.** Antes de aprobar solo hay una vista previa interna con la marca **"BORRADOR · NO ENVIAR"**.
-- Al aprobar, se congelan los datos del negocio de esa versión (banco, términos, vigencia, quién atiende): si después cambias el `.env`, esa cotización no cambia.
-- Cada versión queda guardada. Si se edita una cotización ya enviada, el cliente conserva la versión que recibió; si responde sobre esa, se registra **"Aceptó la versión N"** y se restaura exactamente lo que se le mandó.
+- **Solo el dueño da visto bueno**, a una versión exacta. Sin ese visto bueno no se puede descargar
+  el PDF para el cliente ni marcar esa versión como enviada. La vista interna lleva **BORRADOR · NO ENVIAR**.
+- Al dar visto bueno se congelan banco, términos, vigencia y quién atiende en la hoja.
+- **Aprobar significa registrar un pago**, no dar visto bueno. Se capturan monto, tipo, método, fecha
+  y una nota opcional. Se pueden agregar pagos del saldo; nunca se permite cobrar más del total.
+- Una edición solo cambia prendas, cargos, descuento, anticipo, entrega, notas y quién atiende.
+  Crea una nueva versión y requiere otro visto bueno. El folio y la copia de contacto y fiscales no cambian.
+- Si el cliente pagó la versión enviada mientras se preparaba otra, se restaura la enviada y se
+  registra la aceptación en el historial. Los cambios anteriores quedan en las versiones guardadas.
+- **Error** no se reabre. La corregida tiene nuevo folio, permite corregir o cambiar al cliente y deja
+  referencias en ambos historiales: **Reemplaza a… / Corregida en…**.
+- El folio **SLK-####** es automático, consecutivo y fijo; su contador nunca retrocede.
+- Cada movimiento y pago conserva quién lo registró. Las notas internas solo las ve el equipo.
 - Siempre queda al menos un dueño activo. Tras 8 contraseñas incorrectas, la cuenta se bloquea 15 minutos.
-- Cada movimiento queda en el **historial**, con quién lo hizo y cuándo. También se pueden dejar **notas** para el equipo.
 
-Pantallas:
+### Clientes e historial
 
-- **Inicio:** lo pendiente, lo cotizado y ganado del mes, y la actividad reciente.
-- **Cotizaciones:** tablero por estado o lista, con buscador por cliente, evento, folio o teléfono.
-- **Detalle:** la hoja de cotización tal como la verá el cliente, botones del siguiente paso, PDF, cliente e historial.
-- **Clientes:** se guardan solos al crear cotizaciones (se reconocen por su WhatsApp).
-- **Equipo:** el dueño agrega personas y les quita el acceso.
+Clientes muestra solo fichas guardadas. Puedes buscar por nombre, empresa, teléfono o RFC y filtrar
+**Todos / Facturan / No facturan**. La ficha separa pedidos aprobados de otras cotizaciones, muestra
+comprado, número de pedidos y último pedido. **Repetir pedido** abre un nuevo formulario con los
+mismos productos y condiciones; al guardarlo recibe un folio nuevo.
+
+**Nueva cotización para este cliente** carga contacto y fiscales en solo lectura. La ficha del cliente
+se puede editar, pero eso no altera cotizaciones anteriores: cada una conserva su copia.
+
+Si requiere factura, captura RFC en mayúsculas, razón social, régimen fiscal, código postal fiscal,
+uso de CFDI y correo para facturas. Los catálogos están en `src/shared/sat.ts`, según los catálogos
+[CFDI del SAT](https://www.sat.gob.mx/minisitio/Factura/emite_cfdi.htm), con las claves solicitadas
+para el CRM. Se valida formato y pertenencia al catálogo; esto no timbra ni comprueba la situación fiscal ante el SAT.
+La hoja agrega razón social y RFC con el mismo estilo de Contacto/Teléfono.
+
+### Pantallas
+
+- **Inicio:** falta visto bueno, listas para enviar y esperando respuesta. Las enviadas hace más de
+  tres días muestran **Dar seguimiento**. Cotizado este mes suma cotizaciones; cobrado suma pagos según su fecha.
+- **Cotizaciones:** tablero En espera / Aprobadas / No aprobadas / Error, o lista, con filtros por estado y sub-paso.
+- **Detalle:** siguiente paso, hoja, contacto y fiscales congelados, pagos, saldo e historial.
+- **Clientes:** fichas guardadas e historial de pedidos.
+- **Equipo:** altas y control de acceso por el dueño.
+
+### Migración automática
+
+Al abrir una base existente se agregan los campos y la tabla de pagos sin borrar datos. Los clientes
+con al menos una cotización quedan guardados. La migración corre una sola vez para convertir:
+
+| Antes | Ahora |
+|---|---|
+| borrador | espera / revision |
+| aprobada (visto bueno) | espera / lista |
+| enviada | espera / enviada |
+| ganada | aprobada |
+| perdida o rechazada | no_aprobada |
+
+Las ventas antiguas conservan sus importes, copias y versiones. **No se inventan pagos históricos**:
+una venta migrada puede mostrar saldo hasta que se registren sus pagos reales. Una aprobación antigua
+sin copia fiable sigue requiriendo revisión. Respalda el archivo SQLite antes de actualizar la instalación.
 
 ## Correrlo en tu computadora
 
@@ -99,7 +138,7 @@ npx playwright install --with-deps chromium
 
 ## Conexión con la automatización
 
-El agente de WhatsApp crea cotizaciones con una llamada HTTP. Llegan como **"Por revisar"** y con el ícono de WhatsApp.
+El agente de WhatsApp crea cotizaciones con una llamada HTTP. Llegan como **En espera / Falta visto bueno** y con el ícono de WhatsApp.
 
 1. En `.env` pon una llave larga en `AUTOMATION_TOKEN`.
 2. El agente llama:
@@ -131,7 +170,42 @@ curl -X POST https://TU-DOMINIO/api/v1/cotizaciones \
 - Los montos van en **centavos** (`38500` = $385.00), sin IVA. Los porcentajes llevan máximo 2 decimales.
 - `tallas` es opcional (`{"CH": 4, "M": 8}`); si se manda, debe sumar exactamente `cantidad`.
 - `referenciaExterna` evita duplicados: si el agente manda la misma dos veces, regresa la cotización que ya existe.
-- Responde `{ "id", "folio", "estado": "borrador", "duplicada" }`.
+- Responde `{ "id", "folio", "estado": "espera", "envio": "revision", "duplicada" }` (si es duplicada, devuelve su estado actual).
+
+### API del flujo
+
+Todas las rutas `/api/…` requieren sesión salvo la automatización y las rutas de acceso.
+
+- `GET /api/clientes?q=…&factura=si|no`: solo guardados; omite factura para todos.
+- `GET /api/clientes/buscar-telefono?tel=…`: cliente guardado con los mismos últimos 10 dígitos, o `null`.
+- `POST /api/clientes`, `GET/PUT /api/clientes/:id`, `POST /api/clientes/:id/guardar`.
+- `POST /api/cotizaciones`: `clienteId` para elegir guardado; `cliente` y `guardarCliente` para nuevo;
+  `publicoGeneral: true` para mostrador. `reemplazaA` vincula una corrección de una cotización en Error.
+- `PUT /api/cotizaciones/:id`: únicamente `contenido`, `asignadoA` opcional y `version`.
+  `cliente`, `clienteId` y `folio` se rechazan con 400.
+- `POST /api/cotizaciones/:id/accion`: `accion`, `version`, `motivo` opcional (obligatorio en Error).
+  Acciones: `visto_bueno`, `enviar`, `aprobar`, `no_aprobada`, `reabrir`, `error`.
+- `aprobar` exige `pago: { monto, tipo, metodo, fecha, nota? }`. Monto en centavos, tipo `anticipo|total`,
+  método `transferencia|efectivo|tarjeta|deposito|otro`, fecha `YYYY-MM-DD` válida.
+- `POST /api/cotizaciones/:id/pagos`: el mismo objeto de pago, solo para Aprobadas.
+- `GET /api/cotizaciones?estado=espera&envio=revision`: filtros combinables con `q`.
+
+La automatización reutiliza un cliente **guardado** por teléfono sin modificar su ficha. Si no encuentra
+coincidencia crea uno ocasional, salvo `guardarCliente: true`. Acepta `fiscal` opcional con
+`rfc`, `razonSocial`, `regimenFiscal`, `cpFiscal`, `usoCfdi`, `correoFacturacion`; incluirlo activa
+`requiereFactura` por defecto. También se pueden enviar estos datos dentro de `cliente` con `requiereFactura: true`.
+
+### Verificación
+
+```bash
+npx tsc --noEmit -p .
+npx vitest run
+npx vite build
+```
+
+El demo incluye clientes guardados con y sin factura, dos pedidos de un cliente frecuente, venta de
+público en general, Error con su corregida, todos los estados/sub-pasos y un envío pendiente de seguimiento.
+El RFC empresarial del demo es ficticio y solo ejemplifica el formato.
 
 ## Estructura
 

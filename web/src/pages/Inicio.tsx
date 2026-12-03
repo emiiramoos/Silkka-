@@ -5,7 +5,7 @@ import { Link } from '../empresa.tsx';
 import { FileText } from 'lucide-react';
 import { pesos } from '../../../src/shared/calculo.ts';
 import { ENVIO_INFO, ENVIOS, type Estado, type Envio } from '../../../src/shared/tipos.ts';
-import { Cargando, ErrorCarga, EstadoEtiqueta, Tarjeta, TituloPagina, Vacio, claseEnlace, haceCuanto, aFecha, useCarga } from '../components/ui.tsx';
+import { Cargando, ErrorCarga, EstadoEtiqueta, Tarjeta, Vacio, claseEnlace, haceCuanto, aFecha, useCarga } from '../components/ui.tsx';
 export interface FilaCot {
   id: number;
   folio: string;
@@ -56,8 +56,17 @@ export function Inicio() {
   const { datos:r,error,reintentar } = useCarga<Resumen>('/resumen');
   if(error) return <ErrorCarga texto={error} reintentar={reintentar} />;
   if(!r) return <Cargando />;
-  return <div className="min-w-0 space-y-5 [overflow-wrap:anywhere]"><TituloPagina sub="Revisa lo pendiente y da seguimiento a tus clientes.">Hola, {yo.nombre.split(' ')[0]}</TituloPagina><Buscador />
-    <div className="grid gap-4 sm:grid-cols-2"><Tarjeta className="nx-metrica" titulo="Cotizado este mes"><strong className="font-display text-[28px] tabular-nums"><MontoAnimado valor={r.mes.monto} /></strong><p>{r.mes.n} cotizaciones</p></Tarjeta><Tarjeta className="nx-metrica" titulo="Cobrado este mes"><strong className="font-display text-[28px] text-emerald-700 tabular-nums"><MontoAnimado valor={r.cobradoMes.monto} /></strong><p>{r.cobradoMes.n} pagos registrados</p></Tarjeta></div>
+  return <div className="min-w-0 space-y-5 [overflow-wrap:anywhere]">
+    <section className="nx-hero space-y-5" aria-label="Resumen">
+      <div aria-hidden className="nx-hero-lineas" />
+      <div>
+        <p className="font-tecnica text-[10px] tracking-[0.3em] text-white/70">MOVE SMARTER, GROW FASTER</p>
+        <h1 className="mt-2 font-display text-[28px] leading-tight font-bold md:text-[36px]">Hola, {yo.nombre.split(' ')[0]}</h1>
+        <p className="nx-hero-sub mt-0.5 text-sm">Revisa lo pendiente y da seguimiento a tus clientes.</p>
+      </div>
+      <Buscador />
+      <div className="grid grid-cols-2 gap-3 md:gap-4"><Tarjeta className="nx-metrica" titulo="Cotizado este mes"><strong className="font-display tabular-nums"><MontoAnimado valor={r.mes.monto} /></strong><p>{r.mes.n} cotizaciones</p></Tarjeta><Tarjeta className="nx-metrica" titulo="Cobrado este mes"><strong className="nx-cobrado font-display tabular-nums"><MontoAnimado valor={r.cobradoMes.monto} /></strong><p>{r.cobradoMes.n} pagos registrados</p></Tarjeta></div>
+    </section>
     <div className="grid gap-4 lg:grid-cols-3">{ENVIOS.map(envio => <Tarjeta key={envio} titulo={envio === 'enviada' ? 'Esperando respuesta del cliente' : envio === 'lista' ? 'Listas para enviar' : ENVIO_INFO[envio]}>
       <ul className="space-y-3">{r.atencion.filter(c => c.envio === envio).map(c => {
         const seguimiento = envio === 'enviada' && c.enviadaEl && Date.now()-aFecha(c.enviadaEl).getTime() > 3*86400000;

@@ -2,6 +2,7 @@
  * Hojas por empresa. SILKKA conserva el CSS y el marcado de assets/cotizador-plantilla.html;
  * PRE y genérica usan una composición independiente con impresión tamaño carta.
  */
+import { ESTILOS_PRE } from './pre.ts';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { calcularTotales, pesos } from '../shared/calculo.ts';
@@ -195,6 +196,7 @@ table{width:100%;border-collapse:collapse;table-layout:fixed}thead{display:table
 .resumen{display:flex;gap:22px;margin-top:13px;align-items:flex-start;break-inside:avoid}.pago{flex:1;overflow-wrap:anywhere}.pago p{margin:3px 0}.totales{width:270px;border:1px dashed #0A5BD3;padding:7px}.importe{display:flex;justify-content:space-between;gap:10px;padding:3px 4px}.total{background:#0B1F6B;color:white;border-left:4px solid #FF6A00;padding:9px 7px;margin:5px -1px;font-size:14px}.saldo{border-top:1px dashed #cbd4e3;margin-top:4px}.notas{white-space:pre-line;margin-top:9px}.terminos{margin-top:12px;border-top:1px dashed #9baecb;padding-top:9px;font-size:8.2px;line-height:1.3}.terminos h2{break-after:avoid}.terminos li{break-inside:avoid}.terminos ul ul{margin:2px 0}footer{text-align:center;color:#0B1F6B;margin-top:12px;padding-top:9px;border-top:2px solid #18B4F0;font-weight:600;break-inside:avoid}
 .marca{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;pointer-events:none;z-index:5}.marca span{transform:rotate(-30deg);font:600 44px Inter,sans-serif;letter-spacing:4px;color:rgba(229,72,77,.22);border:6px solid rgba(229,72,77,.22);padding:8px 28px;white-space:nowrap}
 @media screen{body{background:#edf0f5}.sheet{width:816px;min-height:1056px;margin:auto;padding:38px 45px;background:white}}
+${cfg.plantilla_hoja === 'pre' ? ESTILOS_PRE : ''}
 </style></head><body><main class="sheet" data-plantilla="${t(cfg.plantilla_hoja)}">
 <header>${logo ? `<img src="${esc(logo)}" alt="${t(cfg.nombre)}">` : `<h1>${t(cfg.nombre)}</h1>`}<div class="contacto">${([['ph',cfg.tel],['ml',cfg.mail],['wb',cfg.web],['pin',cfg.dir]] as const).filter(x=>x[1]).map(([k,v])=>`<span>${ic(k)}${t(v)}</span>`).join('')}</div></header>
 <section class="banda"><div><h1>COTIZACIÓN</h1><div class="folio">${t(d.folio)}</div></div><div class="datos"><span>Fecha</span><b>${t(fecha(f))}</b><span>Vigencia</span><b>${cfg.vig} días hábiles</b><span>${t(cfg.etiqueta_atiende || 'Vendedor')}</span><b>${t(d.atiende)}</b>${c.entrega ? `<span>Entrega</span><b>${t(c.entrega)}</b>` : ''}</div></section>
@@ -202,7 +204,7 @@ table{width:100%;border-collapse:collapse;table-layout:fixed}thead{display:table
 <table><colgroup><col style="width:9%"><col style="width:46%"><col style="width:17%"><col style="width:7%"><col style="width:21%"></colgroup><thead><tr><th>SKU</th><th>Productos</th><th class="num">Precio</th><th class="num">#</th><th class="num">Total</th></tr></thead><tbody>${c.productos.map(p => {
     const tallas = Object.entries(p.tallas || {}).map(([talla,n])=>`${talla}: ${n}`).join(' · ');
     const especificaciones = [...p.tecnicas, ...(tallas ? [`Tallas: ${tallas}`] : [])];
-    return `<tr><td>${t(p.sku)}</td><td class="producto"><b>${t(p.nombre)}</b>${p.descripcion ? `<p class="descripcion">${t(p.descripcion)}</p>` : ''}${especificaciones.length ? `<p>Especificaciones:</p>${lista(especificaciones)}` : ''}</td><td class="num">${pesos(p.precioUnitario)}</td><td class="num">${p.cantidad}</td><td class="num"><b>${pesos(p.precioUnitario*p.cantidad)}</b></td></tr>`;
+    return `<tr><td>${t(p.sku)}</td><td class="producto"><b>${t(p.nombre)}</b>${p.descripcion ? `<p class="descripcion">${t(p.descripcion)}</p>` : ''}${especificaciones.length ? `${cfg.plantilla_hoja === 'pre' ? '' : '<p>Especificaciones:</p>'}${lista(especificaciones)}` : ''}</td><td class="num">${pesos(p.precioUnitario)}</td><td class="num">${p.cantidad}</td><td class="num"><b>${pesos(p.precioUnitario*p.cantidad)}</b></td></tr>`;
   }).join('')}</tbody></table>
 <div class="resumen"><section class="pago"><h2>Forma de pago</h2><p>${t(cfg.met)}</p><h2 style="margin-top:9px">Datos bancarios</h2>${[['Razón social',cfg.razon_social],['Titular',cfg.tit],['Banco',cfg.ban],['Cuenta',cfg.cta],['CLABE',cfg.clabe],['Tarjeta',cfg.tar]].filter(x=>x[1]).map(([k,v])=>`<p>${k}: <b>${t(v)}</b></p>`).join('')}${c.cargos.length ? `<h2 style="margin-top:9px">Cargos por pedido</h2>${lista(c.cargos.map(x=>`${x.nombre}: ${pesos(x.monto)}`))}` : ''}</section><section class="totales">${fila('Subtotal',tot.subtotalProductos)}${tot.descuento ? fila(`Descuento (${c.descuentoPct}%)`, -tot.descuento) : ''}${fila('Cargos',tot.totalCargos)}${fila('+IVA (16 %)',tot.iva)}${fila('Total MXN',tot.total,'total')}${fila(`Anticipo (${c.anticipoPct}%)`,tot.anticipo)}${fila('Saldo',tot.saldo,'saldo')}</section></div>
 ${c.notasCliente ? `<section class="notas"><h2>Notas</h2>${t(c.notasCliente)}</section>` : ''}

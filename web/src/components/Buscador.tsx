@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../api.ts';
 import { useEmpresa } from '../empresa.tsx';
@@ -49,6 +49,7 @@ type Grupo = typeof GRUPOS[number][0];
 type Resultados = Record<Grupo, Resultado[]> & { totales: Record<Grupo, number> };
 
 export function Buscador({ superior = false }: { superior?: boolean }) {
+  const instancia = useId();
   const { empresa } = useEmpresa();
   const ir = useNavigate();
   const input = useRef<HTMLInputElement>(null);
@@ -88,7 +89,7 @@ export function Buscador({ superior = false }: { superior?: boolean }) {
     if (!e.currentTarget.contains(e.relatedTarget as Node)) setAbierto(false);
   }}>
     <input ref={input} className={cx(claseInput, !superior && 'min-h-14 text-lg')} role="combobox" aria-expanded={abierto && !!q.trim()}
-      aria-controls={superior ? 'busqueda-superior' : 'busqueda-inicio'} aria-activedescendant={activo >= 0 ? `${superior ? 'sup' : 'ini'}-resultado-${activo}` : undefined}
+      aria-controls={`${instancia}-resultados`} aria-activedescendant={activo >= 0 ? `${instancia}-resultado-${activo}` : undefined}
       aria-label="Buscar clientes y cotizaciones" placeholder={superior ? 'Buscar · Ctrl+K' : 'Buscar cliente, teléfono, RFC, folio o título'}
       value={q} onFocus={() => setAbierto(true)} onChange={e => { setQ(e.target.value); setAbierto(true); setTodas(false); }}
       onKeyDown={e => {
@@ -99,7 +100,7 @@ export function Buscador({ superior = false }: { superior?: boolean }) {
         }
         if (e.key === 'Enter' && filas[activo]) { e.preventDefault(); abrir(filas[activo]!); }
       }} />
-    {abierto && q.trim() && <div id={superior ? 'busqueda-superior' : 'busqueda-inicio'} role="listbox" aria-label="Resultados de búsqueda"
+    {abierto && q.trim() && <div id={`${instancia}-resultados`} role="listbox" aria-label="Resultados de búsqueda"
       className="absolute inset-x-0 top-full z-40 mt-2 max-h-[65vh] overflow-auto rounded-xl border border-neutral-200 bg-superficie p-3 shadow-lg">
       {error && <p role="alert">{error}</p>}
       {!datos && !error && <Cargando texto="Buscando coincidencias" />}
@@ -108,8 +109,8 @@ export function Buscador({ superior = false }: { superior?: boolean }) {
         <h3 className="my-2 font-sans text-sm font-semibold">{etiqueta} ({datos.totales[grupo]})</h3>
         {datos[grupo].map(d => {
           const indice = filas.findIndex(f => f.grupo === grupo && f.id === d.id);
-          const texto = [d.folio, d.titulo, d.nombre, d.empresaEvento, d.telefono, d.rfc, d.clienteNombre, d.clienteEmpresa, d.clienteTelefono, d.clienteRfc, d.coincidencia].filter(Boolean).join(' · ');
-          return <button key={d.id} id={`${superior ? 'sup' : 'ini'}-resultado-${indice}`} role="option" aria-selected={activo === indice}
+          const texto = [d.folio, d.titulo, d.nombre, d.empresaEvento, d.telefono, d.rfc, d.clienteNombre, d.clienteEmpresa, d.clienteTelefono, d.clienteRfc].filter((v, i, todos) => v && todos.indexOf(v) === i).join(' · ');
+          return <button key={d.id} id={`${instancia}-resultado-${indice}`} role="option" aria-selected={activo === indice}
             className={cx('block min-h-11 w-full rounded-lg p-2 text-left text-sm hover:bg-neutral-100', activo === indice && 'bg-acento-claro')}
             ref={el => { if (activo === indice) el?.scrollIntoView({ block: 'nearest' }); }} onClick={() => abrir({ ...d, grupo })}>
             <Resaltado texto={texto} q={q} />

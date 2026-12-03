@@ -32,6 +32,10 @@ export async function htmlAPdf(html: string): Promise<Buffer> {
     await page.route('**/*', (r) => (r.request().url().startsWith('data:') ? r.continue() : r.abort()));
     await page.setContent(html, { waitUntil: 'load' });
     await page.evaluate(() => document.fonts.ready);
+    // PRE/genérica conservan sus márgenes @page y tamaños tipográficos reales.
+    // Solo SILKKA usa el ajuste histórico basado en la vista de pantalla.
+    const moderna = await page.locator('.sheet[data-plantilla]').count() > 0;
+    if (moderna) await page.emulateMedia({ media: 'print' });
     // Si la hoja se pasa un poco de una carta (hasta 25 %), la reducimos para que quepa en una sola hoja
     // manteniendo el ancho completo. Si se pasa más, fluye a una segunda hoja.
     await page.evaluate(() => {
@@ -49,7 +53,7 @@ export async function htmlAPdf(html: string): Promise<Buffer> {
         z = (1056 / nuevo) * z;
       }
     });
-    return await page.pdf({ format: 'Letter', printBackground: true, margin: { top: '0', right: '0', bottom: '0', left: '0' } });
+    return await page.pdf({ format: 'Letter', printBackground: true, ...(moderna ? { preferCSSPageSize: true } : {}), margin: { top: '0', right: '0', bottom: '0', left: '0' } });
   } finally {
     await page.close();
   }

@@ -56,5 +56,5 @@ export function Logo({ className = '' }: { className?: string }) {
   return <span className={`nx-logo ${className}`}><img className="nx-logo-oscuro" src="/marca/nexuz-oscuro.png" alt="NEXUZ" /><img className="nx-logo-claro" src="/marca/nexuz-claro.png" alt="NEXUZ" /></span>;
 }
 export function Ambiente() {
-  return <div className="nx-ambiente" aria-hidden><div className="nx-lineas" /><div className="nx-orbe nx-orbe-1" /><div className="nx-orbe nx-orbe-2" /></div>;
+  return <div className="nx-ambiente" aria-hidden><div className="nx-lineas" /><div className="nx-orbe nx-orbe-1" /><div className="nx-orbe nx-orbe-2" /><div className="nx-orbe nx-orbe-3" /></div>;
 }

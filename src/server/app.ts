@@ -124,7 +124,7 @@ export function crearApp(db: DB) {
   });
 
   const soloDueno = (c: Context<Env>) => {
-    if (c.get('usuario').rol !== 'dueno') throw new ErrorNegocio('Solo el dueño puede hacer esto.', 403);
+    if (!(db.prepare("SELECT id FROM usuarios WHERE id=? AND rol='dueno' AND activo=1").get(c.get('usuario').id))) throw new ErrorNegocio('Solo el dueño puede hacer esto.', 403);
   };
 
   app.get('/api/yo', (c) => c.json(c.get('usuario')));
@@ -135,8 +135,9 @@ export function crearApp(db: DB) {
   app.post('/api/usuarios', async (c) => {
     soloDueno(c);
     const d = z
-      .object({ nombre: z.string().min(1, 'Escribe el nombre'), email: z.string().email('Correo inválido'), password: z.string(), rol: z.enum(['dueno', 'equipo']) })
+      .object({ nombre: z.string().trim().min(1, 'Escribe el nombre'), email: z.string().email('Correo inválido'), password: z.string(), rol: z.enum(['dueno', 'equipo']) })
       .parse(await c.req.json());
+    soloDueno(c);
     return c.json({ id: auth.crearUsuario(db, d) }, 201);
   });
   app.post('/api/usuarios/:id/activo', async (c) => {
@@ -144,6 +145,21 @@ export function crearApp(db: DB) {
     // Rol, sesión y "último dueño" se revisan dentro de la transacción
     cot.cambiarActivo(db, c.get('usuario'), idParam(c), activo);
     return c.json({ ok: true });
+  });
+  app.patch('/api/usuarios/:id', async c => {
+    soloDueno(c);
+    const {nombre} = z.object({nombre:z.string().trim().min(1,'Escribe el nombre')}).strict().parse(await c.req.json());
+    soloDueno(c);
+    const r = db.prepare('UPDATE usuarios SET nombre=? WHERE id=?').run(nombre,idParam(c));
+    if (!r.changes) throw new ErrorNegocio('No encontramos a esa persona.',404);
+    return c.json({ok:true});
+  });
+  app.post('/api/usuarios/:id/password', async c => {
+    soloDueno(c);
+    const {password} = z.object({password:z.string()}).strict().parse(await c.req.json());
+    soloDueno(c);
+    auth.cambiarPassword(db,idParam(c),password);
+    return c.json({ok:true});
   });
   app.post('/api/yo/password', async (c) => {
     const { password } = z.object({ password: z.string() }).parse(await c.req.json());
@@ -195,7 +211,7 @@ export function crearApp(db: DB) {
   /**
    * La hoja corresponde a la versión pedida (?v=): la actual o la que tiene el cliente.
    * Vista interna: si la versión no está aprobada lleva la marca "BORRADOR · NO ENVIAR".
-   * PDF: el servidor SOLO lo genera para versiones aprobadas por el dueño, con los datos congelados al aprobar.
+   * PDF: versiones manuales congeladas al guardar; versiones del agente con visto bueno del dueño.
    */
   const hoja = (c: Context) => {
     const id = idParam(c);

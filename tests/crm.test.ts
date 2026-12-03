@@ -1,10 +1,17 @@
-import { describe, expect, it, beforeEach } from 'vitest';
+import { describe, expect, it, beforeEach, vi } from 'vitest';
 import { calcularTotales, aCentavos } from '../src/shared/calculo.ts';
 import { abrirDB, migrar, type DB } from '../src/server/db.ts';
 import { reiniciarLimites } from '../src/server/auth.ts';
 import { contenidoSchema } from '../src/shared/tipos.ts';
 import { crearApp } from '../src/server/app.ts';
 import type { Contenido } from '../src/shared/tipos.ts';
+
+// Estas pruebas verifican permisos, respuesta HTTP y HTML entregado al renderizador.
+// Chromium se prueba por separado: no es necesario para probar las reglas del CRM.
+vi.mock('../src/server/pdf.ts', () => ({
+  htmlAPdf: vi.fn(async (_html: string) => Buffer.from('%PDF-1.7\n')),
+}));
+import { htmlAPdf } from '../src/server/pdf.ts';
 
 const contenido = (o: Partial<Contenido> = {}): Contenido => ({
   productos: [{ id: 'p1', nombre: 'Jersey', descripcion: '', tecnicas: ['Sublimado'], cantidad: 20, precioUnitario: 35000 }],
@@ -73,6 +80,7 @@ describe('flujo de aprobación', () => {
   const nueva = { cliente: { nombre: 'Ana', empresaEvento: 'Liga Cancún', telefono: '998 123 4567', correo: '' }, titulo: '', contenido: contenido() };
 
   beforeEach(async () => {
+    vi.mocked(htmlAPdf).mockClear();
     reiniciarLimites();
     process.env.AUTOMATION_TOKEN = 'token-de-prueba-123';
     process.env.CLAVE_INSTALACION = 'clave-instalacion';
@@ -90,14 +98,14 @@ describe('flujo de aprobación', () => {
   });
 
   it('solo el dueño puede dar visto bueno', async () => {
-    const { json } = await pedir('equipo', 'POST', '/api/cotizaciones', nueva);
+    const { json } = await pedir(null, 'POST', '/api/v1/cotizaciones', nueva, {authorization:'Bearer token-de-prueba-123'});
     expect((await pedir('equipo', 'POST', `/api/cotizaciones/${json.id}/accion`, { accion: 'visto_bueno', version: 1 })).status).toBe(403);
     expect((await pedir('dueno', 'POST', `/api/cotizaciones/${json.id}/accion`, { accion: 'visto_bueno', version: 1 })).status).toBe(200);
     expect((await pedir('equipo', 'POST', `/api/cotizaciones/${json.id}/accion`, { accion: 'enviar', version: 1 })).status).toBe(200);
   });
 
   it('no se puede enviar sin aprobación, y editar obliga a aprobar de nuevo', async () => {
-    const { json } = await pedir('equipo', 'POST', '/api/cotizaciones', nueva);
+    const { json } = await pedir(null, 'POST', '/api/v1/cotizaciones', nueva, {authorization:'Bearer token-de-prueba-123'});
     expect((await pedir('equipo', 'POST', `/api/cotizaciones/${json.id}/accion`, { accion: 'enviar', version: 1 })).status).toBe(409);
     await pedir('dueno', 'POST', `/api/cotizaciones/${json.id}/accion`, { accion: 'visto_bueno', version: 1 });
  await pedir('equipo', 'PUT', `/api/cotizaciones/${json.id}`, { contenido:nueva.contenido, version: 1 });
@@ -141,7 +149,7 @@ describe('flujo de aprobación', () => {
   });
 
   it('reabrir invalida aprobaciones de pestañas viejas', async () => {
-    const { json } = await pedir('equipo', 'POST', '/api/cotizaciones', nueva);
+    const { json } = await pedir(null, 'POST', '/api/v1/cotizaciones', nueva, {authorization:'Bearer token-de-prueba-123'});
     await pedir('dueno', 'POST', `/api/cotizaciones/${json.id}/accion`, { accion: 'no_aprobada', version: 1 });
     await pedir('equipo', 'POST', `/api/cotizaciones/${json.id}/accion`, { accion: 'reabrir', version: 1 });
     expect((await pedir('dueno', 'POST', `/api/cotizaciones/${json.id}/accion`, { accion: 'visto_bueno', version: 1 })).status).toBe(409);
@@ -151,7 +159,7 @@ describe('flujo de aprobación', () => {
   const hoja = (id: number, v: number, tipo = 'hoja') => app.request(`/api/cotizaciones/${id}/${tipo}?v=${v}`, { headers: { cookie: cookies.equipo } });
 
   it('la hoja lleva marca de borrador hasta que se aprueba, y no sirve con versión vieja', async () => {
-    const { json } = await pedir('equipo', 'POST', '/api/cotizaciones', nueva);
+    const { json } = await pedir(null, 'POST', '/api/v1/cotizaciones', nueva, {authorization:'Bearer token-de-prueba-123'});
     expect(await (await hoja(json.id, 1)).text()).toContain('BORRADOR');
     await pedir('dueno', 'POST', `/api/cotizaciones/${json.id}/accion`, { accion: 'visto_bueno', version: 1 });
     expect(await (await hoja(json.id, 1)).text()).not.toContain('BORRADOR');
@@ -160,11 +168,11 @@ describe('flujo de aprobación', () => {
   });
 
   it('el servidor no entrega PDF de una versión sin aprobar', async () => {
-    const { json } = await pedir('equipo', 'POST', '/api/cotizaciones', nueva);
+    const { json } = await pedir(null, 'POST', '/api/v1/cotizaciones', nueva, {authorization:'Bearer token-de-prueba-123'});
     expect((await hoja(json.id, 1, 'pdf')).status).toBe(403);
   });
 
-  it('una versión aprobada conserva el banco con el que se aprobó', async () => {
+  it('una versión manual conserva el banco desde su creación', async () => {
     process.env.SILKKA_BANCO = 'Banco Uno';
     const { json } = await pedir('equipo', 'POST', '/api/cotizaciones', nueva);
     await pedir('dueno', 'POST', `/api/cotizaciones/${json.id}/accion`, { accion: 'visto_bueno', version: 1 });
@@ -186,8 +194,8 @@ describe('flujo de aprobación', () => {
     expect(q.estado).toBe('espera');
     expect(q.clienteTieneOtraVersion).toEqual({ version: 1, total: 812000 });
     // El cliente todavía puede descargar (y el equipo reenviar) la versión que recibió
-    expect((await hoja(json.id, 1, 'pdf')).status).not.toBe(409);
-    expect((await hoja(json.id, 2, 'pdf')).status).toBe(403);
+    expect((await hoja(json.id, 1, 'pdf')).status).toBe(200);
+    expect((await hoja(json.id, 2, 'pdf')).status).toBe(200);
     expect((await accion('equipo', 'aprobar', 2)).status).toBe(200);
     q = (await pedir('equipo', 'GET', `/api/cotizaciones/${json.id}`)).json;
     expect(q.estado).toBe('aprobada');
@@ -297,7 +305,7 @@ describe('flujo de aprobación', () => {
     const html = await (await hoja(a.id,1)).text(); expect(html).toContain('Razón social'); expect(html).toContain(fiscal.rfc);
   });
   it('aprobar exige visto bueno y pago; los pagos no pueden superar el total', async () => {
-    const a = (await pedir('equipo','POST','/api/cotizaciones',nueva)).json;
+    const a = (await pedir(null,'POST','/api/v1/cotizaciones',nueva,{authorization:'Bearer token-de-prueba-123'})).json;
     const accion = (body:unknown) => pedir('equipo','POST',`/api/cotizaciones/${a.id}/accion`,body);
     expect((await accion({accion:'aprobar',version:1,pago})).status).toBe(409);
     await pedir('dueno','POST',`/api/cotizaciones/${a.id}/accion`,{accion:'visto_bueno',version:1});
@@ -373,7 +381,7 @@ describe('flujo de aprobación', () => {
     expect(db.prepare('SELECT version FROM versiones WHERE cotizacion_id=?').all(a.id)).toHaveLength(2);
   });
   it('el resumen suma pagos por fecha y los filtros separan los sub-pasos', async () => {
-    const a = (await pedir('equipo','POST','/api/cotizaciones',nueva)).json;
+    const a = (await pedir(null,'POST','/api/v1/cotizaciones',nueva,{authorization:'Bearer token-de-prueba-123'})).json;
     const ruta = `/api/cotizaciones/${a.id}/accion`;
     expect((await pedir('equipo','GET','/api/cotizaciones?estado=espera&envio=revision')).json).toHaveLength(1);
     await pedir('dueno','POST',ruta,{accion:'visto_bueno',version:1});
@@ -383,6 +391,105 @@ describe('flujo de aprobación', () => {
     await pedir('equipo','POST',ruta,{accion:'aprobar',version:1,pago:{...pago,fecha:'2020-01-01'}});
     await pedir('equipo','POST',`/api/cotizaciones/${a.id}/pagos`,{...pago,fecha:hoy});
     expect((await pedir('equipo','GET','/api/resumen')).json.cobradoMes).toEqual({n:1,monto:406000});
+  });
+
+  it('equipo crea y envía sin visto bueno; PDF inmediato y nuevas versiones listas', async () => {
+    const a = (await pedir('equipo','POST','/api/cotizaciones',nueva)).json;
+    const ruta = `/api/cotizaciones/${a.id}`;
+    expect((await pedir('equipo','GET',ruta)).json.envio).toBe('lista');
+    const pdf = await hoja(a.id,1,'pdf');
+    expect(pdf.status).toBe(200);
+    expect(htmlAPdf).toHaveBeenCalledWith(expect.stringContaining('Caro'));
+    expect(vi.mocked(htmlAPdf).mock.calls[0][0]).not.toContain('BORRADOR');
+    expect(pdf.headers.get('content-type')).toBe('application/pdf');
+    expect(Buffer.from(await pdf.arrayBuffer()).subarray(0,4).toString()).toBe('%PDF');
+    expect((await pedir('equipo','POST',ruta+'/accion',{accion:'enviar',version:1})).status).toBe(200);
+    expect((await pedir('equipo','PUT',ruta,{contenido:nueva.contenido,version:1})).status).toBe(200);
+    const c = (await pedir('equipo','GET',ruta)).json;
+    expect(c.envio).toBe('lista'); expect(c.versionEnviada).toBe(1);
+    expect((await hoja(a.id,2,'pdf')).status).toBe(200);
+  });
+
+  it('el agente tiene identidad, no entra a la web y conserva el requisito tras editar', async () => {
+    const agente = (await pedir('equipo','GET','/api/usuarios')).json.find((u:any) => u.rol === 'agente');
+    expect(agente.nombre).toBe('Asistente SILKKA');
+    expect(db.prepare('SELECT hash FROM usuarios WHERE id=?').get(agente.id)).toEqual({hash:null});
+    expect((await pedir(null,'POST','/api/entrar',{email:agente.email,password:''})).status).toBe(401);
+    expect((await pedir('dueno','POST',`/api/usuarios/${agente.id}/password`,{password:'temporal123'})).status).toBe(400);
+    const a = (await pedir(null,'POST','/api/v1/cotizaciones',nueva,{authorization:'Bearer token-de-prueba-123'})).json;
+    const ruta = `/api/cotizaciones/${a.id}`;
+    expect((await pedir('equipo','GET',ruta)).json.creadoPor).toBe(agente.id);
+    await pedir('equipo','PUT',ruta,{contenido:nueva.contenido,version:1});
+    expect((await pedir('equipo','POST',ruta+'/accion',{accion:'visto_bueno',version:2})).status).toBe(403);
+    expect((await hoja(a.id,2,'pdf')).status).toBe(403);
+    expect(htmlAPdf).not.toHaveBeenCalled();
+    expect((await pedir('equipo','POST',ruta+'/accion',{accion:'enviar',version:2})).status).toBe(409);
+    expect((await pedir('dueno','POST',ruta+'/accion',{accion:'visto_bueno',version:2})).status).toBe(200);
+    expect((await hoja(a.id,2,'pdf')).status).toBe(200);
+    await pedir('dueno','POST',`/api/usuarios/${agente.id}/activo`,{activo:false});
+    expect((await pedir(null,'POST','/api/v1/cotizaciones',nueva,{authorization:'Bearer token-de-prueba-123'})).status).toBe(403);
+    migrar(db);
+    expect(db.prepare("SELECT id FROM usuarios WHERE rol='agente'").all()).toHaveLength(1);
+  });
+
+  it('atiende conserva al creador aunque cambie su nombre y otra persona edite', async () => {
+    const usuarios = (await pedir('equipo','GET','/api/usuarios')).json;
+    for (const u of usuarios) {
+      const esAgente = u.rol === 'agente';
+      const crear = () => esAgente
+        ? pedir(null,'POST','/api/v1/cotizaciones',nueva,{authorization:'Bearer token-de-prueba-123'})
+        : pedir(u.rol,'POST','/api/cotizaciones',nueva);
+      const a = (await crear()).json;
+      expect((await pedir('dueno','PATCH',`/api/usuarios/${u.id}`,{nombre:u.nombre+' Nuevo'})).status).toBe(200);
+      await pedir('dueno','PUT',`/api/cotizaciones/${a.id}`,{contenido:nueva.contenido,version:1});
+      if (esAgente) await pedir('dueno','POST',`/api/cotizaciones/${a.id}/accion`,{accion:'visto_bueno',version:2});
+      const html = await (await hoja(a.id,2)).text();
+      expect(html).toContain(u.nombre); expect(html).not.toContain(u.nombre+' Nuevo');
+      const c = (await pedir('equipo','GET',`/api/cotizaciones/${a.id}`)).json;
+      expect(c.atiende).toBe(u.nombre); expect(c.creadoPor).toBe(u.id);
+      const b = (await crear()).json;
+      expect((await pedir('equipo','GET',`/api/cotizaciones/${b.id}`)).json.atiende).toBe(u.nombre+' Nuevo');
+    }
+    expect((await pedir('equipo','GET','/api/cotizaciones')).json).toHaveLength(6);
+    expect((await pedir('equipo','POST','/api/cotizaciones',{...nueva,asignadoA:999})).status).toBe(400);
+  });
+
+  it('solo el dueño administra usuarios y restablecer contraseña cierra sesiones', async () => {
+    const u = (await pedir('equipo','GET','/api/usuarios')).json.find((u:any) => u.rol === 'equipo');
+    expect((await pedir('equipo','POST','/api/usuarios',{nombre:'X',email:'x@test.mx',password:'temporal123',rol:'dueno'})).status).toBe(403);
+    for (const [metodo,ruta,body] of [
+      ['PATCH',`/usuarios/${u.id}`,{nombre:'Otro'}],
+      ['POST',`/usuarios/${u.id}/activo`,{activo:false}],
+      ['POST',`/usuarios/${u.id}/password`,{password:'temporal123'}],
+    ] as const) expect((await pedir('equipo',metodo,'/api'+ruta,body)).status).toBe(403);
+    expect((await pedir('dueno','POST',`/api/usuarios/${u.id}/password`,{password:'temporal123'})).status).toBe(200);
+    expect((await pedir('equipo','GET','/api/yo')).status).toBe(401);
+    expect((await pedir(null,'POST','/api/entrar',{email:u.email,password:'secreta123'})).status).toBe(401);
+    cookies.equipo = (await pedir(null,'POST','/api/entrar',{email:u.email,password:'temporal123'})).cookie!;
+    expect((await pedir('equipo','POST','/api/yo/password',{password:'personal123'})).status).toBe(200);
+    expect((await pedir('equipo','GET','/api/yo')).status).toBe(401);
+    expect((await pedir(null,'POST','/api/entrar',{email:u.email,password:'personal123'})).status).toBe(200);
+  });
+
+  it('migra usuarios antiguos sin perder sesiones, referencias ni hojas; es idempotente', async () => {
+    const a = (await pedir('equipo','POST','/api/cotizaciones',nueva)).json;
+    const anterior = await (await hoja(a.id,1)).text();
+    db.exec(`PRAGMA foreign_keys=OFF;
+      DELETE FROM usuarios WHERE rol='agente';
+      CREATE TABLE usuarios_viejos (
+        id INTEGER PRIMARY KEY,nombre TEXT NOT NULL,email TEXT NOT NULL UNIQUE COLLATE NOCASE,
+        rol TEXT NOT NULL CHECK(rol IN ('dueno','equipo')),hash TEXT NOT NULL,
+        activo INTEGER NOT NULL DEFAULT 1,creado TEXT NOT NULL DEFAULT (datetime('now')));
+      INSERT INTO usuarios_viejos SELECT * FROM usuarios;
+      DROP TABLE usuarios; ALTER TABLE usuarios_viejos RENAME TO usuarios;
+      ALTER TABLE cotizaciones DROP COLUMN atiende;
+      PRAGMA foreign_keys=ON;`);
+    migrar(db); migrar(db);
+    expect(db.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+    expect((await pedir('equipo','GET','/api/yo')).status).toBe(200);
+    expect(await (await hoja(a.id,1)).text()).toBe(anterior);
+    expect(db.prepare("SELECT id FROM usuarios WHERE rol='agente'").all()).toHaveLength(1);
+    expect((await pedir('equipo','GET',`/api/cotizaciones/${a.id}`)).json.envio).toBe('lista');
   });
   it('sin sesión no se ve nada', async () => {
     expect((await pedir(null, 'GET', '/api/cotizaciones')).status).toBe(401);

@@ -66,7 +66,7 @@ export const config = () => ({
   vig: Number(e.VIGENCIA_DIAS || 15),
   terminos: TERMINOS,
 });
-/** Datos del negocio que salen en la hoja. Se congelan al aprobar cada versión. */
+/** Datos del negocio que salen en la hoja. Se congelan al guardar cada versión manual o dar visto bueno a la del agente. */
 export type ConfigHoja = ReturnType<typeof config>;
 
 const fecha = (d: Date) => d.toLocaleDateString('es-MX', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'America/Cancun' });

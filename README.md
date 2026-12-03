@@ -18,13 +18,17 @@ nunca fusionan clientes por teléfono. También puedes guardar al cliente despu�
 | **No aprobada** | El cliente no compró. Se puede reabrir con una nueva versión. |
 | **Error** | Se capturó mal. Exige motivo y es definitivo. Usa **Crear cotización corregida**. |
 
-- **Solo el dueño da visto bueno**, a una versión exacta. Sin ese visto bueno no se puede descargar
-  el PDF para el cliente ni marcar esa versión como enviada. La vista interna lleva **BORRADOR · NO ENVIAR**.
-- Al dar visto bueno se congelan banco, términos, vigencia y quién atiende en la hoja.
+- **Las cotizaciones que crea el Asistente de IA necesitan el visto bueno del dueño antes de enviarse.**
+  Esta regla no se puede desactivar. Sin visto bueno, el PDF está bloqueado y la vista interna lleva **BORRADOR · NO ENVIAR**,
+  incluso si una persona edita la cotización.
+- Las cotizaciones creadas por dueño o equipo nacen **En espera / Lista para enviar**, con PDF disponible de inmediato.
+  Al crear o editar cada versión manual se congelan banco, términos y vigencia; en las del agente se congelan al dar visto bueno.
+- **Atiende** es el nombre del creador, guardado en la copia de la versión desde el alta. No se elige ni se cambia.
+  Renombrar un perfil afecta solo cotizaciones nuevas; las anteriores y sus ediciones conservan su nombre original.
 - **Aprobar significa registrar un pago**, no dar visto bueno. Se capturan monto, tipo, método, fecha
   y una nota opcional. Se pueden agregar pagos del saldo; nunca se permite cobrar más del total.
-- Una edición solo cambia prendas, cargos, descuento, anticipo, entrega, notas y quién atiende.
-  Crea una nueva versión y requiere otro visto bueno. El folio y la copia de contacto y fiscales no cambian.
+- Una edición solo cambia prendas, cargos, descuento, anticipo, entrega y notas.
+  Crea una nueva versión lista para enviar si es manual; si es del agente requiere otro visto bueno. El folio y la copia de contacto y fiscales no cambian.
 - Si el cliente pagó la versión enviada mientras se preparaba otra, se restaura la enviada y se
   registra la aceptación en el historial. Los cambios anteriores quedan en las versiones guardadas.
 - **Error** no se reabre. La corregida tiene nuevo folio, permite corregir o cambiar al cliente y deja
@@ -56,7 +60,19 @@ La hoja agrega razón social y RFC con el mismo estilo de Contacto/Teléfono.
 - **Cotizaciones:** tablero En espera / Aprobadas / No aprobadas / Error, o lista, con filtros por estado y sub-paso.
 - **Detalle:** siguiente paso, hoja, contacto y fiscales congelados, pagos, saldo e historial.
 - **Clientes:** fichas guardadas e historial de pedidos.
-- **Equipo:** altas y control de acceso por el dueño.
+- **Equipo:** todos ven la lista; solo el dueño administra usuarios.
+
+### Roles y acceso
+
+- **Dueño:** hace lo mismo que el equipo; además administra usuarios y da visto bueno a las cotizaciones del agente.
+- **Equipo:** crea, edita, envía, registra pagos, marca No aprobada / Error y guarda clientes.
+- **Agente de IA:** usuario de WhatsApp, sin contraseña ni acceso web, llamado por defecto **Asistente SILKKA**.
+
+Dueño y equipo ven **todas** las cotizaciones y todos los clientes guardados, sin filtros por usuario.
+El dueño crea usuarios con nombre, correo, contraseña temporal y rol dueño/equipo; cambia cualquier nombre visible,
+quita o da acceso y restablece contraseñas temporales cerrando las sesiones de esa persona.
+Cada persona puede cambiar su contraseña desde Equipo. Siempre debe quedar al menos un dueño activo.
+Desactivar al agente bloquea las altas por automatización; nunca se le puede asignar contraseña.
 
 ### Migración automática
 
@@ -72,8 +88,9 @@ con al menos una cotización quedan guardados. La migración corre una sola vez 
 | perdida o rechazada | no_aprobada |
 
 Las ventas antiguas conservan sus importes, copias y versiones. **No se inventan pagos históricos**:
-una venta migrada puede mostrar saldo hasta que se registren sus pagos reales. Una aprobación antigua
-sin copia fiable sigue requiriendo revisión. Respalda el archivo SQLite antes de actualizar la instalación.
+una venta migrada puede mostrar saldo hasta que se registren sus pagos reales. La migración crea el agente si falta y le atribuye las cotizaciones de WhatsApp, conservando usuarios y sesiones.
+Las manuales pendientes quedan listas; sus hojas existentes se conservan y las versiones sin hoja se congelan
+con los datos disponibles al migrar. El nombre histórico se recupera de la hoja existente o del perfil del creador. Respalda el archivo SQLite antes de actualizar la instalación.
 
 ## Correrlo en tu computadora
 
@@ -138,7 +155,7 @@ npx playwright install --with-deps chromium
 
 ## Conexión con la automatización
 
-El agente de WhatsApp crea cotizaciones con una llamada HTTP. Llegan como **En espera / Falta visto bueno** y con el ícono de WhatsApp.
+El agente de WhatsApp crea cotizaciones con una llamada HTTP; `creado_por` es el usuario con rol `agente`. Llegan como **En espera / Falta visto bueno** y con el ícono de WhatsApp.
 
 1. En `.env` pon una llave larga en `AUTOMATION_TOKEN`.
 2. El agente llama:
@@ -181,12 +198,15 @@ Todas las rutas `/api/…` requieren sesión salvo la automatización y las ruta
 - `POST /api/clientes`, `GET/PUT /api/clientes/:id`, `POST /api/clientes/:id/guardar`.
 - `POST /api/cotizaciones`: `clienteId` para elegir guardado; `cliente` y `guardarCliente` para nuevo;
   `publicoGeneral: true` para mostrador. `reemplazaA` vincula una corrección de una cotización en Error.
-- `PUT /api/cotizaciones/:id`: únicamente `contenido`, `asignadoA` opcional y `version`.
+- `PUT /api/cotizaciones/:id`: únicamente `contenido` y `version`. `asignadoA` ya no se acepta.
   `cliente`, `clienteId` y `folio` se rechazan con 400.
 - `POST /api/cotizaciones/:id/accion`: `accion`, `version`, `motivo` opcional (obligatorio en Error).
   Acciones: `visto_bueno`, `enviar`, `aprobar`, `no_aprobada`, `reabrir`, `error`.
 - `aprobar` exige `pago: { monto, tipo, metodo, fecha, nota? }`. Monto en centavos, tipo `anticipo|total`,
   método `transferencia|efectivo|tarjeta|deposito|otro`, fecha `YYYY-MM-DD` válida.
+- `GET /api/usuarios`: lista visible para todos. Solo dueño: `POST /api/usuarios`, `PATCH /api/usuarios/:id`
+  con `{ nombre }`, `POST /api/usuarios/:id/activo` con `{ activo }` y `POST /api/usuarios/:id/password` con `{ password }`.
+- `POST /api/yo/password`: cambia la contraseña propia y cierra sus sesiones.
 - `POST /api/cotizaciones/:id/pagos`: el mismo objeto de pago, solo para Aprobadas.
 - `GET /api/cotizaciones?estado=espera&envio=revision`: filtros combinables con `q`.
 
@@ -203,7 +223,11 @@ npx vitest run
 npx vite build
 ```
 
-El demo incluye clientes guardados con y sin factura, dos pedidos de un cliente frecuente, venta de
+Las pruebas del CRM sustituyen el renderizador Chromium para verificar permisos y el HTML que recibe.
+La generación visual real del PDF requiere Chromium instalado y un entorno que permita ejecutarlo.
+
+El demo incluye al agente de IA, cotizaciones manuales listas sin visto bueno y cotizaciones de WhatsApp con y sin visto bueno.
+También incluye clientes guardados con y sin factura, dos pedidos de un cliente frecuente, venta de
 público en general, Error con su corregida, todos los estados/sub-pasos y un envío pendiente de seguimiento.
 El RFC empresarial del demo es ficticio y solo ejemplifica el formato.
 

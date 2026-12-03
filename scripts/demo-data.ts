@@ -50,22 +50,22 @@ const ejemplos = [
       ],
       notasCliente: 'Incluye diseño del logo de la boda y 1 mockup sin costo.',
     }),
-    pasos: ['visto_bueno'] as const,
+    pasos: [] as const,
   },
   {
     cliente: { nombre: 'Mariana Solís', empresaEvento: 'Hotel Coral Beach', telefono: '998 887 1290', correo: '' },
     contenido: c({ productos: [{ id: 'p1', nombre: 'Filipina bordada', descripcion: 'Filipina blanca manga larga, logo bordado pecho', tecnicas: ['Bordado'], cantidad: 60, precioUnitario: 42000 }], descuentoPct: 10 }),
-    pasos: ['visto_bueno', 'enviar'] as const,
+    pasos: ['enviar'] as const,
   },
   {
     cliente: { nombre: 'Luis Chan', empresaEvento: 'Carrera 10K Cancún', telefono: '998 555 7781', correo: '' },
     contenido: c({ productos: [{ id: 'p1', nombre: 'Playera dry-fit sublimada', descripcion: 'Playera corredor, sublimado frente y espalda', tecnicas: ['Sublimado'], cantidad: 250, precioUnitario: 9500 }], descuentoPct: 12 }),
-    pasos: ['visto_bueno', 'enviar', 'aprobar'] as const,
+    pasos: ['enviar', 'aprobar'] as const,
   },
   {
     cliente: { nombre: 'Sofía Herrera', empresaEvento: 'Café La Ceiba', telefono: '998 123 4567', correo: '' },
     contenido: c({ productos: [{ id: 'p1', nombre: 'Mandil serigrafiado', descripcion: 'Mandil de gabardina negro, logo a 1 tinta', tecnicas: ['Serigrafía'], cantidad: 15, precioUnitario: 16000 }], cargos: [{ id: 'c1', nombre: 'Pantalla', monto: 35000 }] }),
-    pasos: ['visto_bueno', 'enviar', 'no_aprobada'] as const,
+    pasos: ['enviar', 'no_aprobada'] as const,
   },
   {
     cliente: { nombre: 'Ricardo Poot', empresaEvento: 'Despacho Poot & Asociados', telefono: '998 442 1180', correo: '' },
@@ -75,36 +75,34 @@ const ejemplos = [
 ];
 
 for (const e of ejemplos) {
-  const r = crearCotizacion(db, { cliente: e.cliente, guardarCliente:true, titulo: e.cliente.empresaEvento, contenido: e.contenido, origen: 'origen' in e ? e.origen : 'manual', asignadoA: caro.id }, 'origen' in e ? null : caro);
-  for (const p of e.pasos) aplicarAccion(db, r.id, p, 1, p === 'visto_bueno' ? dueno : caro, p === 'aprobar' ? {pago:{monto:500000,tipo:'anticipo',metodo:'transferencia',fecha:new Date().toISOString().slice(0,10),nota:'Anticipo del pedido'}} : {});
+  const r = crearCotizacion(db, { cliente: e.cliente, guardarCliente:true, titulo: e.cliente.empresaEvento, contenido: e.contenido, origen: 'origen' in e ? e.origen : 'manual' }, 'origen' in e ? null : caro);
+  for (const p of e.pasos) aplicarAccion(db, r.id, p, 1, caro, p === 'aprobar' ? {pago:{monto:500000,tipo:'anticipo',metodo:'transferencia',fecha:new Date().toISOString().slice(0,10),nota:'Anticipo del pedido'}} : {});
 }
- // Enviada al cliente y después modificada: el cliente conserva la versión 1 mientras el dueño revisa la 2
+ // Enviada al cliente y después modificada: el cliente conserva la versión 1 mientras la versión 2 queda lista para enviar
 const gym = {
   cliente: { nombre: 'Daniel Ku', empresaEvento: 'Gimnasio Fuerza Caribe', telefono: '998 310 2288', correo: '' },
   titulo: 'Gimnasio Fuerza Caribe',
   contenido: c({ productos: [{ id: 'p1', nombre: 'Tank top sublimado', descripcion: 'Tank top dry-fit negro, logo sublimado al frente', tecnicas: ['Sublimado'], cantidad: 50, precioUnitario: 12000 }] }),
 };
-const g = crearCotizacion(db, { ...gym, asignadoA: caro.id }, caro);
-aplicarAccion(db, g.id, 'visto_bueno', 1, dueno);
+const g = crearCotizacion(db, { ...gym }, caro);
 aplicarAccion(db, g.id, 'enviar', 1, caro);
 actualizarCotizacion(
   db,
   g.id,
-  { contenido: c({ productos: [{ ...gym.contenido.productos[0]!, cantidad: 80, precioUnitario: 11000 }], notasCliente: 'Precio especial por volumen.' }), asignadoA: caro.id, version: 1 },
+  { contenido: c({ productos: [{ ...gym.contenido.productos[0]!, cantidad: 80, precioUnitario: 11000 }], notasCliente: 'Precio especial por volumen.' }), version: 1 },
   caro,
 );
 agregarNota(db, g.id, 'Daniel pidió subir a 80 piezas si le mejoramos el precio.', caro);
 agregarNota(db, 1, 'El cliente pidió que el azul sea igual al del uniforme del año pasado.', caro);
+const automatica = crearCotizacion(db,{...gym,origen:'whatsapp'},null);
+aplicarAccion(db,automatica.id,'visto_bueno',1,dueno);
 // Empresa ficticia con factura y cliente frecuente con dos pedidos.
 const fiscal = { requiereFactura:true, rfc:'SDE260101AB1', razonSocial:'SILKKA DEMOSTRACION SA DE CV', regimenFiscal:'601', cpFiscal:'77500', usoCfdi:'G03', correoFacturacion:'facturas@ejemplo.mx' };
 const empresa = crearCotizacion(db,{ cliente:{...ejemplos[2].cliente,...fiscal}, guardarCliente:true, titulo:'Uniformes con factura',contenido:ejemplos[2].contenido },caro);
-aplicarAccion(db,empresa.id,'visto_bueno',1,dueno);
 const frecuenteId = (db.prepare("SELECT id FROM clientes WHERE nombre='Luis Chan'").get() as {id:number}).id;
 const frecuente = crearCotizacion(db,{clienteId:frecuenteId,titulo:'Segundo pedido',contenido:ejemplos[3].contenido},caro);
-aplicarAccion(db,frecuente.id,'visto_bueno',1,dueno);
 aplicarAccion(db,frecuente.id,'aprobar',1,caro,{pago:{monto:100000,tipo:'anticipo',metodo:'efectivo',fecha:new Date().toISOString().slice(0,10),nota:'Cliente frecuente'}});
 const publico = crearCotizacion(db,{publicoGeneral:true,titulo:'Venta de mostrador',contenido:c({productos:[{id:'p',nombre:'Gorra bordada',descripcion:'',tecnicas:['Bordado'],cantidad:1,precioUnitario:18000}]})},caro);
-aplicarAccion(db,publico.id,'visto_bueno',1,dueno);
 aplicarAccion(db,publico.id,'aprobar',1,caro,{pago:{monto:20880,tipo:'total',metodo:'tarjeta',fecha:new Date().toISOString().slice(0,10),nota:'Pagada completa'}});
 const error = crearCotizacion(db,{cliente:ejemplos[0].cliente,titulo:'Captura incorrecta',contenido:ejemplos[0].contenido},caro);
 aplicarAccion(db,error.id,'error',1,caro,{motivo:'El nombre del contacto se capturó mal.'});

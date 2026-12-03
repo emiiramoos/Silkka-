@@ -53,7 +53,6 @@ export function EditorCotizacion() {
   const [version, setVersion] = useState(0);
   const [guardando, setGuardando] = useState(false);
   const [intentado, setIntentado] = useState(false);
-  const [usuarios, setUsuarios] = useState<{ id: number; nombre: string; activo: number }[]>([]);
 
   const [cliente, setCliente] = useState<ClienteEntrada>({ ...clienteVacio(), nombre:'' });
   const [productos, setProductos] = useState<ProdForm[]>([prodVacio()]);
@@ -63,11 +62,11 @@ export function EditorCotizacion() {
   const [anticipo, setAnticipo] = useState('50');
   const [entrega, setEntrega] = useState('10 a 15 días hábiles');
   const [notas, setNotas] = useState('');
-  const [asignado, setAsignado] = useState<number | null>(yo.id);
+  const [atiende, setAtiende] = useState(yo.nombre);
+  const [esAgente, setEsAgente] = useState(false);
 
   useEffect(() => {
     let vigente = true;
-    api('/usuarios').then((u) => vigente && setUsuarios(u)).catch(() => {});
     if (!fuente) {
       if (precliente) api(`/clientes/${precliente}`).then(c => { if (vigente) { setCliente(c); setClienteId(c.id); setListo(true); } }).catch(e => vigente && setErrorCarga(e.message));
       return () => { vigente = false; };
@@ -89,7 +88,7 @@ export function EditorCotizacion() {
         setAnticipo(String(c.contenido.anticipoPct));
         setEntrega(c.contenido.entrega);
         setNotas(c.contenido.notasCliente);
-        setAsignado(c.asignadoA);
+        if (editando) { setAtiende(c.atiende); setEsAgente(c.origen === 'whatsapp'); }
         setTieneEnviada(!!c.versionEnviada);
         setVersion(c.version);
         setListo(true);
@@ -179,14 +178,14 @@ export function EditorCotizacion() {
     }
     setGuardando(true);
     try {
-      const body = { ...(modo === 'guardado' ? { clienteId } : { cliente, guardarCliente: modo === 'nuevo' && guardarCliente }), publicoGeneral:modo === 'publico', titulo: cliente.empresaEvento, contenido, asignadoA: asignado, ...(desde ? { reemplazaA:Number(desde) } : {}) };
+      const body = { ...(modo === 'guardado' ? { clienteId } : { cliente, guardarCliente: modo === 'nuevo' && guardarCliente }), publicoGeneral:modo === 'publico', titulo: cliente.empresaEvento, contenido, ...(desde ? { reemplazaA:Number(desde) } : {}) };
       if (editando) {
-        await api(`/cotizaciones/${id}`, { metodo: 'PUT', body: { contenido, asignadoA:asignado, version } });
-        avisar('Cambios guardados. Regresó a "Falta visto bueno".');
+        await api(`/cotizaciones/${id}`, { metodo: 'PUT', body: { contenido, version } });
+        avisar(esAgente ? 'Cambios guardados. Falta visto bueno del dueño.' : 'Cambios guardados. Lista para enviar.');
         ir(`/cotizaciones/${id}`);
       } else {
         const r = await api<{ id: number; folio: string }>('/cotizaciones', { body });
-        avisar(`Cotización ${r.folio} creada. Ahora el dueño debe dar visto bueno.`);
+        avisar(`Cotización ${r.folio} creada. Lista para enviar.`);
         ir(`/cotizaciones/${r.id}`);
       }
     } catch (e) {
@@ -207,7 +206,7 @@ export function EditorCotizacion() {
       <Link to={editando ? `/cotizaciones/${id}` : '/cotizaciones'} className="flex w-fit items-center gap-1 text-sm text-neutral-600 hover:text-neutral-900">
         <ArrowLeft className="size-4" /> {editando ? 'Volver sin guardar' : 'Cotizaciones'}
       </Link>
-      <TituloPagina sub={editando ? undefined : 'Llena los 4 pasos. Al final la revisa el dueño antes de mandarla al cliente.'}>
+      <TituloPagina sub={editando ? undefined : 'Llena los 4 pasos. Al guardar podrás descargar el PDF y enviarlo.'}>
         {editando ? 'Editar cotización' : 'Nueva cotización'}
       </TituloPagina>
 
@@ -215,7 +214,7 @@ export function EditorCotizacion() {
         <div className="flex items-start gap-3 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
           <AlertTriangle className="mt-0.5 size-5 shrink-0" />
           <span>
-            Al guardar, esta cotización regresa a <b>Falta visto bueno</b> y el dueño tendrá que dar visto bueno otra vez.
+            {esAgente ? 'Al guardar, esta cotización vuelve a necesitar el visto bueno del dueño.' : 'Al guardar, la nueva versión queda lista para enviar.'}
             {tieneEnviada && ' El cliente conserva la versión que ya recibió hasta que le mandes la nueva.'}
           </span>
         </div>
@@ -372,16 +371,7 @@ export function EditorCotizacion() {
               <Campo etiqueta="Tiempo de entrega">
                 <input className={claseInput} value={entrega} onChange={(e) => setEntrega(e.target.value)} />
               </Campo>
-              <Campo etiqueta="Atiende" ayuda="Sale en la hoja como contacto.">
-                <select className={claseInput} value={asignado ?? ''} onChange={(e) => setAsignado(e.target.value ? Number(e.target.value) : null)}>
-                  <option value="">Sin asignar</option>
-                  {usuarios.filter((u) => u.activo).map((u) => (
-                    <option key={u.id} value={u.id}>
-                      {u.nombre}
-                    </option>
-                  ))}
-                </select>
-              </Campo>
+              <p>Atiende: {atiende}</p>
               <Campo etiqueta="Notas para el cliente" ayuda="Salen en la hoja de cotización." className="sm:col-span-2">
                 <textarea className={cx(claseInput, 'min-h-20')} value={notas} onChange={(e) => setNotas(e.target.value)} placeholder="Ej. Incluye diseño del escudo y 1 mockup sin costo." />
               </Campo>
@@ -409,7 +399,7 @@ export function EditorCotizacion() {
             <Boton variante="primario" grande className="mt-4 w-full" icono={<Save className="size-4" />} cargando={guardando} onClick={guardar}>
               {textoBoton}
             </Boton>
-            {!editando && <p className="mt-2 text-center text-xs text-neutral-500">Se guarda como "Falta visto bueno" hasta que el dueño la apruebe.</p>}
+            {!editando && <p className="mt-2 text-center text-xs text-neutral-500">Las cotizaciones que crea el Asistente de IA necesitan el visto bueno del dueño antes de enviarse.</p>}
           </Tarjeta>
         </div>
       </div>

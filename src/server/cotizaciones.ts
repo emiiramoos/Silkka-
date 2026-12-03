@@ -15,7 +15,7 @@ export interface Usuario {
   id: number;
   nombre: string;
   email: string;
-  rol: 'dueno' | 'equipo';
+  rol: 'dueno' | 'equipo' | 'agente';
 }
 
 interface FilaCot {
@@ -40,13 +40,14 @@ interface FilaCot {
   cliente_datos: string | null;
   creado_por: number | null;
   asignado_a: number | null;
+  atiende: string;
   creado: string;
   actualizado: string;
 }
 
 function guardarVersion(db: DB, cotId: number, version: number, cliente: ClienteEntrada, contenido: Contenido, total: number, usuarioId: number | null) {
-  db.prepare('INSERT INTO versiones (cotizacion_id, version, cliente_datos, contenido, total, usuario_id) VALUES (?,?,?,?,?,?)').run(
-    cotId, version, JSON.stringify(cliente), JSON.stringify(contenido), total, usuarioId,
+  db.prepare('INSERT INTO versiones (cotizacion_id, version, cliente_datos, contenido, total, usuario_id,atiende) VALUES (?,?,?,?,?,?,(SELECT atiende FROM cotizaciones WHERE id=?))').run(
+    cotId, version, JSON.stringify(cliente), JSON.stringify(contenido), total, usuarioId, cotId,
   );
 }
 
@@ -101,7 +102,6 @@ export function crearCotizacion(
     fiscal?: Partial<ClienteEntrada>;
     titulo: string;
     contenido: Contenido;
-    asignadoA?: number | null;
     origen?: Origen;
     referenciaExterna?: string;
     disenoUrl?: string;
@@ -110,6 +110,10 @@ export function crearCotizacion(
   usuario: Usuario | null,
 ) {
   return transaccion(db, () => {
+    usuario = datos.origen === 'whatsapp' || !usuario
+      ? db.prepare("SELECT id,nombre,email,rol FROM usuarios WHERE rol='agente' AND activo=1").get() as unknown as Usuario
+      : usuarioVigente(db, usuario);
+    if (!usuario) throw new ErrorNegocio('El agente tiene el acceso desactivado.',403);
     if (datos.referenciaExterna) {
       const ya = db.prepare('SELECT id, folio FROM cotizaciones WHERE referencia_externa = ?').get(datos.referenciaExterna) as
         | { id: number; folio: string }
@@ -144,11 +148,13 @@ export function crearCotizacion(
         t.total,
         t.piezas,
         usuario?.id ?? null,
-        datos.asignadoA ?? null,
+        usuario.id,
       );
     const id = Number(r.lastInsertRowid);
+    db.prepare('UPDATE cotizaciones SET atiende=? WHERE id=?').run(usuario.nombre,id);
     guardarVersion(db, id, 1, cliente, datos.contenido, t.total, usuario?.id ?? null);
     db.prepare("UPDATE cotizaciones SET estado='espera', reemplaza_a=? WHERE id=?").run(datos.reemplazaA ?? null, id);
+    prepararVersion(db,id);
     if (reemplazada) {
       evento(db, id, 'correccion', `Reemplaza a ${reemplazada.folio}`, usuario?.id ?? null);
       evento(db, reemplazada.id, 'correccion', `Corregida en ${folio}`, usuario?.id ?? null);
@@ -162,7 +168,7 @@ export function crearCotizacion(
 export function actualizarCotizacion(
   db: DB,
   id: number,
-  datos: { contenido: Contenido; asignadoA?: number | null; version: number },
+  datos: { contenido: Contenido; version: number },
   usuarioSesion: Usuario,
 ) {
   return transaccion(db, () => {
@@ -173,27 +179,36 @@ export function actualizarCotizacion(
     if (c.estado !== 'espera') throw new ErrorNegocio('Solo se editan cotizaciones En espera.', 409);
     const t = calcularTotales(datos.contenido);
     db.prepare(`UPDATE cotizaciones SET contenido=?, total=?, piezas=?, version=version+1,
-      envio='revision', version_aprobada=NULL, asignado_a=?, actualizado=datetime('now') WHERE id=?`)
-      .run(JSON.stringify(datos.contenido), t.total, t.piezas, datos.asignadoA === undefined ? c.asignado_a : datos.asignadoA, id);
+      envio='revision', version_aprobada=NULL, actualizado=datetime('now') WHERE id=?`)
+      .run(JSON.stringify(datos.contenido), t.total, t.piezas, id);
     guardarVersion(db, id, c.version+1, JSON.parse(c.cliente_datos!), datos.contenido, t.total, usuario.id);
-    evento(db, id, 'editada', `${usuario.nombre} editó la cotización (versión ${c.version+1}). Requiere nuevo visto bueno del dueño.`, usuario.id);
+    prepararVersion(db,id);
+    evento(db, id, 'editada', `${usuario.nombre} editó la cotización (versión ${c.version+1}). ${requiereVistoBueno(db,c) ? 'Requiere nuevo visto bueno del dueño.' : 'Lista para enviar.'}`, usuario.id);
   });
 }
 export const ACCIONES = ['visto_bueno', 'enviar', 'aprobar', 'no_aprobada', 'reabrir', 'error'] as const;
 export type Accion = (typeof ACCIONES)[number];
 
-type FilaVersion = { cliente_datos: string; contenido: string; total: number; hoja: string | null };
+type FilaVersion = { cliente_datos: string; contenido: string; total: number; hoja: string | null; atiende: string };
 const leerVersion = (db: DB, id: number, v: number) =>
-  db.prepare('SELECT cliente_datos, contenido, total, hoja FROM versiones WHERE cotizacion_id = ? AND version = ?').get(id, v) as FilaVersion | undefined;
+  db.prepare('SELECT cliente_datos, contenido, total, hoja, atiende FROM versiones WHERE cotizacion_id = ? AND version = ?').get(id, v) as FilaVersion | undefined;
 
-/** Lo que se congela al dar visto bueno: datos del negocio y quién atiende. */
+/** Hoja congelada al guardar (personas) o al dar visto bueno (agente). */
 interface HojaCongelada {
   cfg: ConfigHoja;
   atiende?: string;
 }
 
-const nombreUsuario = (db: DB, id: number | null) =>
-  id ? (db.prepare('SELECT nombre FROM usuarios WHERE id = ?').get(id) as { nombre: string } | undefined)?.nombre : undefined;
+function requiereVistoBueno(db: DB, c: FilaCot) {
+  return c.origen === 'whatsapp' || (db.prepare('SELECT rol FROM usuarios WHERE id=?').get(c.creado_por) as {rol:string} | undefined)?.rol === 'agente';
+}
+function prepararVersion(db: DB, id: number) {
+  const c = fila(db,id);
+  if (requiereVistoBueno(db,c)) return;
+  db.prepare('UPDATE versiones SET hoja=? WHERE cotizacion_id=? AND version=?')
+    .run(JSON.stringify({cfg:config(),atiende:c.atiende}),id,c.version);
+  db.prepare("UPDATE cotizaciones SET envio='lista',version_aprobada=version WHERE id=?").run(id);
+}
 
 /** Los pagos y sus eventos se guardan en la misma transacción que la aprobación. */
 function insertarPago(db: DB, id: number, entrada: PagoEntrada, usuario: Usuario) {
@@ -232,25 +247,26 @@ export function aplicarAccion(db: DB, id: number, accion: Accion, version: numbe
       if (!extra.pago) throw new ErrorNegocio('Para aprobar debes registrar el pago.');
     }
     const estado = accion === 'aprobar' ? 'aprobada' : accion === 'no_aprobada' ? 'no_aprobada' : accion === 'error' ? 'error' : 'espera';
-    const envio = accion === 'visto_bueno' ? 'lista' : accion === 'enviar' ? 'enviada' : accion === 'reabrir' ? 'revision' : c.envio;
+    const envio = accion === 'visto_bueno' ? 'lista' : accion === 'enviar' ? 'enviada' : accion === 'reabrir' ? (requiereVistoBueno(db,c) ? 'revision' : 'lista') : c.envio;
     if (accion === 'reabrir' || respuestaEnviada) {
       const origen = respuestaEnviada ? c.version_enviada! : c.version;
       const v = leerVersion(db,id,origen)!;
       const nueva = c.version+1;
-      db.prepare('INSERT INTO versiones (cotizacion_id,version,cliente_datos,contenido,total,usuario_id,hoja) VALUES (?,?,?,?,?,?,?)')
-        .run(id,nueva,v.cliente_datos,v.contenido,v.total,usuario.id,respuestaEnviada ? v.hoja : null);
+      db.prepare('INSERT INTO versiones (cotizacion_id,version,cliente_datos,contenido,total,usuario_id,hoja,atiende) VALUES (?,?,?,?,?,?,?,?)')
+        .run(id,nueva,v.cliente_datos,v.contenido,v.total,usuario.id,respuestaEnviada ? v.hoja : null,v.atiende);
       db.prepare(`UPDATE cotizaciones SET version=?,cliente_datos=?,contenido=?,total=?,piezas=?,version_aprobada=?,version_enviada=? WHERE id=?`)
         .run(nueva,v.cliente_datos,v.contenido,v.total,calcularTotales(JSON.parse(v.contenido)).piezas,respuestaEnviada ? nueva : null,respuestaEnviada ? nueva : null,id);
       if (respuestaEnviada) evento(db,id,'version_aceptada',`Aceptó la versión ${origen}. Se restauró lo que recibió el cliente.`,usuario.id);
     }
     if (accion === 'visto_bueno') {
-      const congelada: HojaCongelada = { cfg: config(), atiende: nombreUsuario(db,c.asignado_a) };
+      const congelada: HojaCongelada = { cfg: config(), atiende: c.atiende };
       db.prepare('UPDATE versiones SET hoja=? WHERE cotizacion_id=? AND version=?').run(JSON.stringify(congelada),id,c.version);
       db.prepare('UPDATE cotizaciones SET version_aprobada=? WHERE id=?').run(c.version,id);
     }
     if (accion === 'enviar') db.prepare('UPDATE cotizaciones SET version_enviada=? WHERE id=?').run(c.version,id);
     db.prepare("UPDATE cotizaciones SET estado=?,envio=?,motivo=?,actualizado=datetime('now') WHERE id=?")
       .run(estado,envio,extra.motivo?.trim() ?? '',id);
+    if (accion === 'reabrir') prepararVersion(db,id);
     if (accion === 'aprobar') insertarPago(db,id,extra.pago!,usuario);
     const textos = { visto_bueno:'dio visto bueno', enviar:'marcó como enviada', aprobar:'aprobó con pago', no_aprobada:'marcó como No aprobada', reabrir:'reabrió', error:'marcó como Error' };
     evento(db,id,accion,`${usuario.nombre} ${textos[accion]} la cotización (versión ${c.version}). ${extra.motivo ?? ''}`,usuario.id);
@@ -277,7 +293,7 @@ export function hojaDeVersion(db: DB, id: number, v: number) {
     datos: {
       folio: c.folio,
       fecha: c.creado,
-      atiende: congelada ? congelada.atiende : nombreUsuario(db, c.asignado_a),
+      atiende: congelada ? congelada.atiende : fv.atiende,
       cliente: JSON.parse(fv.cliente_datos) as ClienteEntrada,
       contenido: JSON.parse(fv.contenido) as Contenido,
       borrador: !aprobada,
@@ -320,14 +336,14 @@ function fila(db: DB, id: number): FilaCot {
 
 const SELECT_LISTA = `
   SELECT c.id, c.folio, c.titulo, c.estado, c.envio, c.origen, c.total, c.piezas, c.version, c.creado, c.actualizado,
-         c.asignado_a AS asignadoA, u.nombre AS asignadoNombre,
+         c.creado_por AS creadoPor, c.atiende AS creadoNombre, c.atiende,
          cl.id AS clienteId, json_extract(c.cliente_datos,'$.nombre') AS clienteNombre,
          json_extract(c.cliente_datos,'$.empresaEvento') AS clienteEmpresa, json_extract(c.cliente_datos,'$.telefono') AS clienteTelefono,
          json_extract(c.cliente_datos,'$.requiereFactura') AS requiereFactura,
          (SELECT COALESCE(SUM(monto),0) FROM pagos WHERE cotizacion_id=c.id) AS pagado,
          (SELECT group_concat(json_extract(value,'$.nombre'), ', ') FROM json_each(c.contenido,'$.productos')) AS productos,
          (SELECT MAX(creado) FROM eventos WHERE cotizacion_id=c.id AND tipo='enviar') AS enviadaEl
-  FROM cotizaciones c JOIN clientes cl ON cl.id = c.cliente_id LEFT JOIN usuarios u ON u.id = c.asignado_a`;
+  FROM cotizaciones c JOIN clientes cl ON cl.id = c.cliente_id `;
 
 export function listarCotizaciones(db: DB, f: { q?: string; estado?: string; envio?: string; clienteId?: number }) {
   const where: string[] = [];
@@ -382,7 +398,9 @@ export function obtenerCotizacion(db: DB, id: number) {
     versionEnviada: c.version_enviada,
     clienteTieneOtraVersion: enviada,
     disenoUrl: c.diseno_url,
-    asignadoA: c.asignado_a,
+    creadoPor: c.creado_por,
+    creadoNombre: c.atiende,
+    atiende: c.atiende,
     creado: c.creado,
     actualizado: c.actualizado,
     cliente,

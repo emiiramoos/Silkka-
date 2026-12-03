@@ -98,11 +98,9 @@ export const nuevaCotizacionSchema = z.object({
   reemplazaA: z.number().int().positive().optional(),
   titulo: z.string().trim().default(''),
   contenido: contenidoSchema,
-  asignadoA: z.number().int().nullable().optional(),
 }).strict();
 export const editarCotizacionSchema = z.object({
   contenido: contenidoSchema,
-  asignadoA: z.number().int().nullable().optional(),
   version: z.number().int().positive(),
 }).strict();
 export const cotizacionAutomaticaSchema = nuevaCotizacionSchema.extend({

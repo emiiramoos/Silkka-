@@ -22,7 +22,7 @@ export interface FilaCot {
   clienteId: number;
   clienteNombre: string;
   clienteEmpresa: string;
-  asignadoNombre: string | null;
+  creadoNombre: string;
 }
 
 interface Resumen { mes:{ n:number; monto:number }; cobradoMes:{ n:number; monto:number }; atencion:FilaCot[]; actividad:{ id:number; mensaje:string; creado:string; cotizacionId:number; folio:string }[] }
@@ -35,7 +35,7 @@ export function Inicio() {
     <div className="grid gap-4 lg:grid-cols-3">{ENVIOS.map(envio => <Tarjeta key={envio} titulo={envio === 'enviada' ? 'Esperando respuesta del cliente' : envio === 'lista' ? 'Listas para enviar' : ENVIO_INFO[envio]}>
       <ul className="space-y-3">{r.atencion.filter(c => c.envio === envio).map(c => {
         const seguimiento = envio === 'enviada' && c.enviadaEl && Date.now()-aFecha(c.enviadaEl).getTime() > 3*86400000;
-        return <li key={c.id} className={seguimiento ? 'rounded-xl bg-amber-50 p-3 text-amber-900' : 'border-b border-neutral-100 pb-3'}><Link className={claseEnlace} to={`/cotizaciones/${c.id}`}>{c.clienteEmpresa || c.clienteNombre}</Link><p className="text-xs">{c.folio} · {haceCuanto(c.actualizado)}</p><strong>{pesos(c.total)}</strong>{seguimiento && <p className="text-sm font-semibold">Dar seguimiento</p>}</li>;
+        return <li key={c.id} className={seguimiento ? 'rounded-xl bg-amber-50 p-3 text-amber-900' : 'border-b border-neutral-100 pb-3'}><Link className={claseEnlace} to={`/cotizaciones/${c.id}`}>{c.clienteEmpresa || c.clienteNombre}</Link><p className="text-xs">{c.folio} · {haceCuanto(c.actualizado)}</p><p className="text-xs">Creó: {c.creadoNombre}</p><strong>{pesos(c.total)}</strong>{seguimiento && <p className="text-sm font-semibold">Dar seguimiento</p>}</li>;
       })}</ul>{!r.atencion.some(c => c.envio === envio) && <p className="text-sm text-neutral-500">Nada pendiente aquí.</p>}
     </Tarjeta>)}</div>
     {!r.actividad.length && <Vacio icono={<FileText />} titulo="Crea tu primera cotización" accion={<Link className={claseEnlace} to="/cotizaciones/nueva">Nueva cotización</Link>} />}

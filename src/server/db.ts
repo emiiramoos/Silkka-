@@ -1,5 +1,6 @@
 import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync } from 'node:fs';
+import { config } from './hoja.ts';
 import { dirname } from 'node:path';
 
 export type DB = DatabaseSync;
@@ -18,8 +19,8 @@ export function migrar(db: DB) {
     id INTEGER PRIMARY KEY,
     nombre TEXT NOT NULL,
     email TEXT NOT NULL UNIQUE COLLATE NOCASE,
-    rol TEXT NOT NULL CHECK (rol IN ('dueno','equipo')),
-    hash TEXT NOT NULL,
+    rol TEXT NOT NULL CHECK (rol IN ('dueno','equipo','agente')),
+    hash TEXT,
     activo INTEGER NOT NULL DEFAULT 1,
     creado TEXT NOT NULL DEFAULT (datetime('now'))
   );
@@ -81,11 +82,32 @@ export function migrar(db: DB) {
     PRIMARY KEY (cotizacion_id, version)
   );
   `);
+  // Reconstrucción compatible con las claves foráneas de bases anteriores.
+  const esquema = (db.prepare("SELECT sql FROM sqlite_master WHERE name='usuarios'").get() as {sql:string}).sql;
+  if (!esquema.includes("'agente'")) {
+    db.exec('PRAGMA foreign_keys = OFF');
+    try {
+      transaccion(db, () => {
+        db.exec(`CREATE TABLE usuarios_nueva (
+          id INTEGER PRIMARY KEY, nombre TEXT NOT NULL, email TEXT NOT NULL UNIQUE COLLATE NOCASE,
+          rol TEXT NOT NULL CHECK(rol IN ('dueno','equipo','agente')), hash TEXT,
+          activo INTEGER NOT NULL DEFAULT 1, creado TEXT NOT NULL DEFAULT (datetime('now')));
+          INSERT INTO usuarios_nueva SELECT * FROM usuarios;
+          DROP TABLE usuarios;
+          ALTER TABLE usuarios_nueva RENAME TO usuarios;`);
+        if (db.prepare('PRAGMA foreign_key_check').all().length) throw new Error('Referencias de usuarios inválidas');
+      });
+    } finally { db.exec('PRAGMA foreign_keys = ON'); }
+  }
+  db.exec(`INSERT INTO usuarios(nombre,email,rol,hash)
+    SELECT 'Asistente SILKKA','agente@silkka.invalid','agente',NULL
+    WHERE NOT EXISTS (SELECT 1 FROM usuarios WHERE rol='agente');`);
   const cols = (db.prepare('PRAGMA table_info(cotizaciones)').all() as { name: string }[]).map((c) => c.name);
   if (!cols.includes('cliente_datos')) db.exec(`ALTER TABLE cotizaciones ADD COLUMN cliente_datos TEXT`);
   if (!cols.includes('version_enviada')) db.exec(`ALTER TABLE cotizaciones ADD COLUMN version_enviada INTEGER`);
   const colsV = (db.prepare('PRAGMA table_info(versiones)').all() as { name: string }[]).map((c) => c.name);
-  // Copia congelada de los datos del negocio (banco, términos, vigencia…) con la que se aprobó la versión
+  // Copia congelada de la hoja disponible para el cliente
+  if (!colsV.includes('atiende')) db.exec('ALTER TABLE versiones ADD COLUMN atiende TEXT');
   if (!colsV.includes('hoja')) db.exec(`ALTER TABLE versiones ADD COLUMN hoja TEXT`);
 
   // Cotizaciones de antes de guardar la copia del cliente: se recupera de su versión guardada.
@@ -133,7 +155,24 @@ export function migrar(db: DB) {
       '{"requiereFactura":false,"rfc":"","razonSocial":"","regimenFiscal":"","cpFiscal":"","usoCfdi":"","correoFacturacion":""}', cliente_datos)
       WHERE cliente_datos IS NOT NULL AND json_extract(cliente_datos, '$.requiereFactura') IS NULL`);
   });
+  if (!cols.includes('atiende')) {
+    transaccion(db, () => {
+      db.exec(`ALTER TABLE cotizaciones ADD COLUMN atiende TEXT;
+        UPDATE cotizaciones SET creado_por=(SELECT id FROM usuarios WHERE rol='agente' LIMIT 1) WHERE origen='whatsapp';
+        UPDATE cotizaciones SET atiende=COALESCE(
+          (SELECT json_extract(hoja,'$.atiende') FROM versiones WHERE cotizacion_id=cotizaciones.id AND version=cotizaciones.version),
+          (SELECT nombre FROM usuarios WHERE id=cotizaciones.creado_por), 'Equipo SILKKA');`);
+      const manuales = db.prepare("SELECT id,version FROM cotizaciones WHERE origen!='whatsapp' AND (creado_por IS NULL OR creado_por NOT IN (SELECT id FROM usuarios WHERE rol='agente'))").all() as {id:number;version:number}[];
+      for (const c of manuales) {
+        db.prepare("UPDATE versiones SET hoja=json_object('cfg',json(?),'atiende',(SELECT atiende FROM cotizaciones WHERE id=?)) WHERE cotizacion_id=? AND hoja IS NULL")
+          .run(JSON.stringify(config()),c.id,c.id);
+        db.prepare("UPDATE cotizaciones SET envio=CASE WHEN envio='revision' THEN 'lista' ELSE envio END,version_aprobada=version WHERE id=?").run(c.id);
+      }
+    });
+  }
 
+  db.exec(`UPDATE versiones SET atiende=COALESCE(json_extract(hoja,'$.atiende'),
+    (SELECT atiende FROM cotizaciones WHERE id=versiones.cotizacion_id)) WHERE atiende IS NULL;`);
 }
 
 /** Ejecuta fn dentro de una transacción. */

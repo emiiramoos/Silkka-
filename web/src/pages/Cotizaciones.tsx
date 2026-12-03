@@ -213,6 +213,7 @@ function TarjetaCot({ c }: { c: FilaCot }) {
       ) : (
         c.clienteEmpresa && <div className="truncate text-xs text-neutral-500">{c.clienteNombre}</div>
       )}
+      <p className="text-xs text-neutral-500">Creó: {c.creadoNombre}</p>
       {c.estado === 'espera' && <span className="mt-2 inline-block rounded-full bg-acento-claro px-2 py-1 text-xs text-acento-texto">{ENVIO_INFO[c.envio]}</span>}
       {c.requiereFactura ? <span className="ml-2 text-xs text-acento-texto">Factura</span> : null}
       <div className="mt-2 font-display text-lg font-bold tabular-nums">{pesos(c.total)}</div>
@@ -258,7 +259,7 @@ function Lista({ filas }: { filas: FilaCot[] }) {
                   {c.origen === 'whatsapp' && <MessageCircle className="ml-1.5 inline size-3.5 text-emerald-700" aria-label="Llegó por WhatsApp" />}
                 </td>
                 <td className="px-4 py-3">
-                  <div className="font-medium">{nombreCliente(c)}</div>
+                  <div className="font-medium">{nombreCliente(c)}</div><p className="text-xs text-neutral-500">Creó: {c.creadoNombre}</p>
                   <div className="text-xs text-neutral-500">{[c.clienteEmpresa ? c.clienteNombre : '', c.titulo !== nombreCliente(c) ? c.titulo : ''].filter(Boolean).join(' · ')}</div>
                 </td>
                 <td className="px-4 py-3">
@@ -277,7 +278,7 @@ function Lista({ filas }: { filas: FilaCot[] }) {
           <li key={c.id}>
             <Link to={`/cotizaciones/${c.id}`} className="flex items-center gap-3 rounded-xl border border-neutral-200 bg-white p-3 active:bg-neutral-50">
               <div className="min-w-0 flex-1">
-                <div className="truncate font-semibold">{nombreCliente(c)}</div>
+                <div className="truncate font-semibold">{nombreCliente(c)}</div><p className="text-xs text-neutral-500">Creó: {c.creadoNombre}</p>
                 <div className="truncate text-xs text-neutral-500">
                   {c.folio} · {c.piezas} piezas · {haceCuanto(c.actualizado)}
                 </div>

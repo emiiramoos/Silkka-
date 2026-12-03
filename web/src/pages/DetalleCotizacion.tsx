@@ -23,7 +23,9 @@ export interface Cot {
   versionEnviada: number | null;
   clienteTieneOtraVersion: { version: number; total: number } | null;
   disenoUrl: string | null;
-  asignadoA: number | null;
+  atiende: string;
+  creadoNombre: string;
+  creadoPor: number;
   creado: string;
   actualizado: string;
   cliente: ClienteEntrada & { id:number; guardado:number };
@@ -64,7 +66,7 @@ export function DetalleCotizacion() {
   const enviar = <div className="flex flex-wrap gap-2"><a href={pdf(c.version)}><Boton variante="primario">Descargar PDF</Boton></a>{tel && <a href={`https://wa.me/${tel.length === 10 ? '52'+tel : tel}?text=${encodeURIComponent(`Hola ${c.cliente.nombre}, te comparto tu cotización ${c.folio} de SILKKA.`)}`} target="_blank" rel="noreferrer"><Boton>Abrir WhatsApp</Boton></a>}{c.envio === 'lista' && <Boton cargando={ocupado} onClick={() => accion('enviar')}>Marcar como enviada</Boton>}</div>;
   return <div className="flex flex-col gap-5">
     <Link className={claseEnlace} to="/cotizaciones">Volver a cotizaciones</Link>
-    <div className="flex flex-wrap justify-between gap-3"><div><h1 className="font-display text-3xl font-bold">{c.cliente.empresaEvento || c.cliente.nombre}</h1><p>{c.folio} · versión {c.version}</p><EstadoEtiqueta estado={c.estado} /></div><strong className="text-2xl">{pesos(c.totales.total)}</strong></div>
+    <div className="flex flex-wrap justify-between gap-3"><div><h1 className="font-display text-3xl font-bold">{c.cliente.empresaEvento || c.cliente.nombre}</h1><p>{c.folio} · versión {c.version}</p><p>Creó: {c.creadoNombre}</p><p>Atiende: {c.atiende}</p><EstadoEtiqueta estado={c.estado} /></div><strong className="text-2xl">{pesos(c.totales.total)}</strong></div>
     <Tarjeta><Progreso estado={c.estado} envio={c.envio} /></Tarjeta>
     {c.clienteTieneOtraVersion && <Tarjeta titulo="El cliente tiene otra versión" className="border-amber-200 bg-amber-50"><p>El cliente tiene la versión {c.clienteTieneOtraVersion.version} por {pesos(c.clienteTieneOtraVersion.total)}. Si pagó, se restaurará esa versión.</p><a className={claseEnlace} href={pdf(c.clienteTieneOtraVersion.version)}>Descargar la que tiene el cliente</a></Tarjeta>}
     <Tarjeta titulo="Siguiente paso">

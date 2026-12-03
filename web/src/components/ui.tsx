@@ -93,7 +93,7 @@ export function Tarjeta({ titulo, accion, children, className }: { titulo?: Reac
   );
 }
 
-/** Título de página: Saira, mismo tamaño en todas las pantallas. */
+/** Título de página: Sora, mismo tamaño en todas las pantallas. */
 export function TituloPagina({ children, sub, accion }: { children: ReactNode; sub?: ReactNode; accion?: ReactNode }) {
   return (
     <div className="flex flex-wrap items-end justify-between gap-3">

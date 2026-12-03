@@ -32,8 +32,8 @@ export function Marco({ children }: { children: ReactNode }) {
       <aside className="fixed inset-y-0 left-0 hidden w-64 flex-col bg-tinta text-white md:flex">
         <Link to="/" className="flex items-center gap-3 px-6 pt-7 pb-6">
           <div className="leading-tight">
-            <div className="font-display text-lg font-bold tracking-wide">NEXUZ</div>
-            <div className="text-xs text-neutral-400">Cotizaciones</div>
+            <img src="/marca/nexuz-oscuro.png" alt="NEXUZ" className="h-7 w-auto" />
+            <div className="mt-2 text-xs text-neutral-400">Cotizaciones</div>
           </div>
         </Link>
         <div className="px-4">
@@ -72,15 +72,13 @@ export function Marco({ children }: { children: ReactNode }) {
             <LogOut className="size-4" /> Cerrar sesión
           </button>
         </div>
-        <div className="px-6 pb-5 font-display text-[13px] font-bold italic text-neutral-500">
-          Imagina <span className="text-acento not-italic">|</span> Crea <span className="text-acento not-italic">|</span> Proyecta
-        </div>
+        <div className="px-6 pb-5 whitespace-nowrap font-tecnica text-[9px] tracking-[0.16em] text-neutral-500">MOVE SMARTER, GROW FASTER</div>
       </aside>
 
       {/* Encabezado (celular) */}
       <header className="sticky top-0 z-30 flex items-center justify-between bg-tinta px-4 py-3 text-white md:hidden">
         <Link to="/" className="flex items-center gap-2">
-          <span className="font-display font-bold">NEXUZ</span>
+          <img src="/marca/nexuz-oscuro.png" alt="NEXUZ" className="h-5 w-auto" />
         </Link>
         <div className="mx-2 flex-1"><SelectorEmpresa /></div>
         <button onClick={salir} aria-label="Cerrar sesión" className="grid size-10 place-items-center rounded-lg text-neutral-400">

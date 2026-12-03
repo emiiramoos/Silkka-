@@ -4,10 +4,10 @@ import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-route
 import '@fontsource/inter/400.css';
 import '@fontsource/inter/500.css';
 import '@fontsource/inter/600.css';
-import '@fontsource/saira/500.css';
-import '@fontsource/saira/600.css';
-import '@fontsource/saira/700.css';
-import '@fontsource/saira/700-italic.css';
+import '@fontsource/sora/600.css';
+import '@fontsource/sora/700.css';
+import '@fontsource/orbitron/500.css';
+import '@fontsource/orbitron/600.css';
 import './index.css';
 import { api } from './api.ts';
 import { Cargando, ErrorCarga, ProveedorAvisos } from './components/ui.tsx';

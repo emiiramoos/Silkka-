@@ -2,7 +2,8 @@
 
 @theme {
   --font-sans: Inter, system-ui, sans-serif;
-  --font-display: Saira, Inter, sans-serif;
+  --font-display: Sora, Inter, sans-serif;
+  --font-tecnica: Orbitron, Inter, sans-serif;
   --color-acento: #00a3ff;
   --color-acento-oscuro: #0084cf;
   /* Azul legible sobre blanco (contraste 5.6:1) para textos y enlaces */

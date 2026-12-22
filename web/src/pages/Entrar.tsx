@@ -12,7 +12,7 @@ function CampoNx({ etiqueta, ayuda, children }: { etiqueta: string; ayuda?: stri
   );
 }
 
-export function Entrar({ configurar, alEntrar }: { configurar: boolean; alEntrar: () => void }) {
+export function Entrar({ configurar, alEntrar, sinDisco = false }: { configurar: boolean; alEntrar: () => void; sinDisco?: boolean }) {
   const [f, setF] = useState({ nombre: '', email: '', password: '', clave: '' });
   const [error, setError] = useState('');
   const [cargando, setCargando] = useState(false);
@@ -52,6 +52,7 @@ export function Entrar({ configurar, alEntrar }: { configurar: boolean; alEntrar
           <h1 className="font-display text-2xl font-semibold tracking-tight">{configurar ? 'Bienvenido' : 'Entrar'}</h1>
           <p className="mt-1 mb-6 text-sm text-neutral-500">
             {configurar ? 'Crea tu cuenta de dueño. Después podrás agregar a tu equipo.' : 'Usa el correo y la contraseña que te dio el dueño.'}
+            {sinDisco && <span role="alert" className="mt-3 block rounded-xl border border-red-400/60 bg-red-500/15 p-3 text-sm text-red-100">Aviso: este servidor no tiene un disco permanente (volumen) conectado. Todo lo que guardes se borrará en la próxima actualización. En Railway conecta un volumen en <b>/data</b>.</span>}
           </p>
           <div className="flex flex-col gap-4">
             {configurar && (

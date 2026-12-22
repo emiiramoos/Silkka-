@@ -3,11 +3,27 @@ import { mkdirSync } from 'node:fs';
 import { TERMINOS_PRE, TERMINOS_PRE_ANTERIOR } from './pre.ts';
 import { config } from './hoja.ts';
 import { normalizar, coincideFolio } from '../shared/busqueda.ts';
-import { dirname } from 'node:path';
+import { dirname, join, resolve, sep } from 'node:path';
 
 export type DB = DatabaseSync;
 
-export function abrirDB(ruta = process.env.DB_PATH || 'data/silkka.db'): DB {
+/**
+ * Dónde vive la base. En Railway, si hay un volumen conectado, la base SIEMPRE va dentro de él:
+ * así no se borra al publicar aunque alguien ponga un DB_PATH equivocado en las variables.
+ */
+export function rutaDB(env: NodeJS.ProcessEnv = process.env) {
+  const pedida = env.DB_PATH || 'data/silkka.db';
+  const volumen = env.RAILWAY_VOLUME_MOUNT_PATH;
+  if (volumen && pedida !== ':memory:' && !resolve(pedida).startsWith(resolve(volumen) + sep)) {
+    console.warn(`DB_PATH (${pedida}) está fuera del volumen ${volumen}; se usa ${join(volumen, 'silkka.db')} para no perder datos.`);
+    return join(volumen, 'silkka.db');
+  }
+  return pedida;
+}
+/** En Railway sin volumen, todo se borra en cada publicación. */
+export const sinDiscoPermanente = (env: NodeJS.ProcessEnv = process.env) => !!env.RAILWAY_ENVIRONMENT && !env.RAILWAY_VOLUME_MOUNT_PATH;
+
+export function abrirDB(ruta = rutaDB()): DB {
   if (ruta !== ':memory:') mkdirSync(dirname(ruta), { recursive: true });
   const db = new DatabaseSync(ruta);
   db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;');

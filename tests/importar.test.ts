@@ -207,3 +207,16 @@ describe('importación de clientes', () => {
     expect((await pedir('equipo', 'GET', '/api/clientes?revisar=si')).json.map((c: any) => c.nombre)).toEqual(['Juan Perez']);
   });
 });
+
+describe('dónde se guarda la base', () => {
+  it('en Railway con volumen, la base siempre va dentro del volumen', async () => {
+    const { rutaDB, sinDiscoPermanente } = await import('../src/server/db.ts');
+    expect(rutaDB({ DB_PATH: 'data/silkka.db', RAILWAY_VOLUME_MOUNT_PATH: '/data' })).toBe('/data/silkka.db');
+    expect(rutaDB({ DB_PATH: '/data/silkka.db', RAILWAY_VOLUME_MOUNT_PATH: '/data' })).toBe('/data/silkka.db');
+    expect(rutaDB({ RAILWAY_VOLUME_MOUNT_PATH: '/data' })).toBe('/data/silkka.db');
+    expect(rutaDB({ DB_PATH: 'data/demo.db' })).toBe('data/demo.db');
+    expect(sinDiscoPermanente({ RAILWAY_ENVIRONMENT: 'production' })).toBe(true);
+    expect(sinDiscoPermanente({ RAILWAY_ENVIRONMENT: 'production', RAILWAY_VOLUME_MOUNT_PATH: '/data' })).toBe(false);
+    expect(sinDiscoPermanente({})).toBe(false);
+  });
+});

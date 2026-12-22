@@ -36,13 +36,15 @@ export const useYo = () => useContext(CtxYo)!;
 function App() {
   const [yo, setYo] = useState<Yo | null | undefined>(undefined);
   const [necesitaConfigurar, setNecesitaConfigurar] = useState(false);
+  const [sinDisco, setSinDisco] = useState(false);
   const [error, setError] = useState('');
 
   const cargar = async () => {
     setError('');
     try {
-      const e = await api<{ necesitaConfigurar: boolean }>('/estado');
+      const e = await api<{ necesitaConfigurar: boolean; sinDiscoPermanente?: boolean }>('/estado');
       setNecesitaConfigurar(e.necesitaConfigurar);
+      setSinDisco(!!e.sinDiscoPermanente);
       if (e.necesitaConfigurar) return setYo(null);
       setYo(await api<Yo>('/yo').catch(() => null));
     } catch {
@@ -63,7 +65,7 @@ function App() {
       </div>
     );
   if (yo === undefined) return <Cargando />;
-  if (!yo) return <Entrar configurar={necesitaConfigurar} alEntrar={cargar} />;
+  if (!yo) return <Entrar configurar={necesitaConfigurar} sinDisco={sinDisco} alEntrar={cargar} />;
 
   return (
     <CtxYo.Provider value={yo}>

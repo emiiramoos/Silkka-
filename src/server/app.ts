@@ -6,7 +6,7 @@ import { timingSafeEqual } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { z, ZodError } from 'zod';
 import type { DB } from './db.ts';
-import { transaccion } from './db.ts';
+import { transaccion, sinDiscoPermanente } from './db.ts';
 import * as auth from './auth.ts';
 import * as cot from './cotizaciones.ts';
 import { ErrorNegocio, type Usuario } from './cotizaciones.ts';
@@ -94,7 +94,7 @@ export function crearApp(db: DB) {
   };
 
   // ---------- Sesión ----------
-  app.get('/api/estado', (c) => c.json({ necesitaConfigurar: !auth.hayUsuarios(db) }));
+  app.get('/api/estado', (c) => c.json({ necesitaConfigurar: !auth.hayUsuarios(db), sinDiscoPermanente: sinDiscoPermanente() }));
 
   app.post('/api/configurar', async (c) => {
     const d = z

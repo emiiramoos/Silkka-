@@ -335,8 +335,9 @@ El proyecto ya trae `Dockerfile` y `railway.json`. Railway arma la imagen sola (
 2. *New Project* → *Deploy from GitHub repo* → elige este repositorio y la rama que vas a usar.
 3. En el servicio, *Settings* → *Volumes* (o clic derecho → *Attach volume*): monta un volumen en **`/data`**.
    Ahí vive la base de datos; sin volumen se borra todo en cada actualización.
-4. *Variables*: copia las de `.env.example` y llena al menos `CLAVE_INSTALACION`, `AUTOMATION_TOKEN`
+4. *Variables*: copia las de `.env.example` **menos `DB_PATH` y `PORT`**, y llena al menos `CLAVE_INSTALACION`, `AUTOMATION_TOKEN`
    y, opcionalmente, los datos iniciales de SILKKA (`SILKKA_*`); después se administran en Empresas. `DB_PATH=/data/silkka.db` y `TRUST_PROXY=1` ya vienen en el Dockerfile.
+   Si hay un volumen conectado, la app guarda la base dentro de él aunque `DB_PATH` diga otra cosa; si no hay volumen, la pantalla de entrar muestra un aviso en rojo.
 5. *Settings* → *Networking* → *Generate Domain* para tener la dirección (luego puedes poner un dominio propio, p. ej. crm.silkka.com.mx).
 6. Abre la dirección, crea la cuenta del dueño con la `CLAVE_INSTALACION` y desde *Equipo* da de alta a tu equipo.
 

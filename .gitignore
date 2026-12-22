@@ -2,3 +2,9 @@ node_modules/
 dist/
 .env
 data/
+
+# Bases de clientes con datos personales: nunca al repositorio
+*.xlsx
+*.xls
+*.csv
+!tests/fixtures/*.csv

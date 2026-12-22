@@ -3,6 +3,7 @@ import { empresa, acceso, empresasDe, editarEmpresa, configEmpresa, normalizar }
 import { Hono, type Context } from 'hono';
 import { getCookie, setCookie, deleteCookie } from 'hono/cookie';
 import { timingSafeEqual } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { z, ZodError } from 'zod';
 import type { DB } from './db.ts';
 import { transaccion } from './db.ts';
@@ -18,6 +19,7 @@ function iguales(a: string, b: string) {
   return x.length === y.length && timingSafeEqual(x, y);
 }
 import { hojaHTML } from './hoja.ts';
+import * as imp from './importar.ts';
 import { htmlAPdf } from './pdf.ts';
 
 type Env = { Variables: { usuario: Usuario; empresaId: number } };
@@ -152,7 +154,7 @@ export function crearApp(db: DB) {
 
   // Un solo control cubre detalle, versiones, PDF, pagos, notas y fichas.
   app.use('/api/*', async (c, next) => {
-    if (!/^\/api\/(cotizaciones|clientes|resumen|buscar)(\/|$)/.test(c.req.path)) return next();
+    if (!/^\/api\/(cotizaciones|clientes|resumen|buscar|importar)(\/|$)/.test(c.req.path)) return next();
     const coincidencia = /^\/api\/(cotizaciones|clientes)\/([^/]+)(?:\/|$)/.exec(c.req.path);
     let clave = c.req.query('empresa') || c.req.header('x-empresa');
     if (coincidencia && coincidencia[2] !== 'buscar-telefono') {
@@ -353,7 +355,7 @@ export function crearApp(db: DB) {
     });
   });
 
-  app.get('/api/clientes', c => c.json(cot.listarClientes(db, c.req.query('q')?.trim(), c.req.query('factura'), c.get('empresaId'))));
+  app.get('/api/clientes', c => c.json(cot.listarClientes(db, c.req.query('q')?.trim(), c.req.query('factura'), c.get('empresaId'), c.req.query('revisar'))));
   app.get('/api/clientes/buscar-telefono', c => c.json(cot.buscarTelefono(db, c.req.query('tel') ?? '', c.get('empresaId'))));
   app.post('/api/clientes', async c => {
     const cliente = clienteSchema.parse(await c.req.json());
@@ -377,6 +379,47 @@ export function crearApp(db: DB) {
     acceso(db, c.get('usuario').id, c.get('empresaId'));
     db.prepare('UPDATE clientes SET notas=? WHERE id=?').run(notas, idParam(c));
     return c.json({ ok: true });
+  });
+
+  app.post('/api/clientes/:id/revisado', async c => {
+    const { revisar } = z.object({ revisar: z.boolean() }).parse(await c.req.json());
+    acceso(db, c.get('usuario').id, c.get('empresaId'));
+    db.prepare('UPDATE clientes SET revisar=? WHERE id=?').run(Number(revisar), idParam(c));
+    return c.json({ ok: true });
+  });
+
+  // ---------- Importar clientes (solo el dueño) ----------
+  app.post('/api/importar/vista-previa', async c => {
+    soloDueno(c);
+    return c.json(imp.vistaPrevia(db, c.get('empresaId'), imp.entradaImportacionSchema.parse(await c.req.json())));
+  });
+  app.post('/api/importar', async c => {
+    soloDueno(c);
+    return c.json(imp.importarClientes(db, c.get('empresaId'), c.get('usuario').id, imp.entradaImportacionSchema.parse(await c.req.json())), 201);
+  });
+  app.get('/api/importar', c => { soloDueno(c); return c.json(imp.listarImportaciones(db, c.get('empresaId'))); });
+  app.post('/api/importar/:id/deshacer', c => { soloDueno(c); return c.json(imp.deshacerImportacion(db, c.get('empresaId'), idParam(c))); });
+
+  // ---------- Respaldos de la base de datos (solo el dueño) ----------
+  const descarga = (bytes: Buffer, nombre: string) => new Response(new Uint8Array(bytes), { headers: {
+    'Content-Type': 'application/octet-stream', 'Content-Disposition': `attachment; filename="${nombre}"`, 'Cache-Control': 'private, no-store',
+  } });
+  app.get('/api/respaldo/descargar', c => {
+    soloDueno(c);
+    const fecha = new Date().toLocaleString('sv-SE', { timeZone: 'America/Cancun' }).slice(0, 16).replace(/[: ]/g, '-');
+    return descarga(imp.bytesRespaldo(db), `nexuz-respaldo-${fecha}.db`);
+  });
+  app.get('/api/respaldo', c => { soloDueno(c); return c.json(imp.listarRespaldos(db)); });
+  app.get('/api/respaldo/automatico/:nombre', c => {
+    soloDueno(c);
+    const nombre = c.req.param('nombre');
+    return descarga(readFileSync(imp.rutaRespaldo(db, nombre)), nombre);
+  });
+  app.post('/api/respaldo/restaurar', async c => {
+    soloDueno(c);
+    const d = z.object({ confirmacion: z.literal('RESTAURAR', 'Escribe RESTAURAR para confirmar'), nombre: z.string().optional(), archivo: z.string().optional() })
+      .refine(x => !!x.nombre !== !!x.archivo, 'Elige un respaldo').parse(await c.req.json());
+    return c.json(d.nombre ? imp.restaurarRespaldo(db, imp.rutaRespaldo(db, d.nombre)) : imp.restaurarDesdeBytes(db, d.archivo!));
   });
 
   app.all('/api/*', (c) => c.json({ error: 'No existe' }, 404));

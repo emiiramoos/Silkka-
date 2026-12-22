@@ -14,6 +14,7 @@ import { api } from './api.ts';
 import { Cargando, ErrorCarga, ProveedorAvisos } from './components/ui.tsx';
 import { Marco } from './components/Marco.tsx';
 import { Entrar } from './pages/Entrar.tsx';
+import { ImportarClientes } from './pages/Importar.tsx';
 import { Inicio } from './pages/Inicio.tsx';
 import { Cotizaciones } from './pages/Cotizaciones.tsx';
 import { DetalleCotizacion } from './pages/DetalleCotizacion.tsx';
@@ -86,6 +87,7 @@ function Rutas() {
         <Route path="/:empresa/cotizaciones/:id" element={<DetalleCotizacion />} />
         <Route path="/:empresa/cotizaciones/:id/editar" element={<EditorCotizacion key={ubicacion.pathname + ubicacion.search} />} />
         <Route path="/:empresa/clientes" element={<Clientes />} />
+        <Route path="/:empresa/clientes/importar" element={<ImportarClientes />} />
         <Route path="/:empresa/clientes/:id" element={<DetalleCliente />} />
         <Route path="/cotizaciones/*" element={<RutaAnterior />} />
         <Route path="/clientes/*" element={<RutaAnterior />} />

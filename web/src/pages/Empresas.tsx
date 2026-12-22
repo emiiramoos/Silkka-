@@ -4,6 +4,7 @@ import { useEmpresa, type Empresa } from '../empresa.tsx';
 import { useYo } from '../main.tsx';
 import { Boton, Campo, ErrorCarga, Tarjeta, TituloPagina, claseInput, useAviso } from '../components/ui.tsx';
 import { VistaHoja } from './DetalleCotizacion.tsx';
+import { Respaldos } from '../components/Respaldos.tsx';
 
 const CAMPOS = {
   razon_social: 'Razón social bancaria', etiqueta_atiende: 'Etiqueta de quien atiende', entrega_defecto: 'Entrega por defecto',
@@ -20,6 +21,7 @@ export function Empresas() {
     <TituloPagina sub="Datos de contacto y pago que aparecen en las hojas nuevas.">Empresas</TituloPagina>
     <div className="flex flex-wrap gap-2">{empresas.map(e => <Boton key={e.clave} variante={clave === e.clave ? 'primario' : 'secundario'} onClick={() => setClave(e.clave)}>{e.nombre}</Boton>)}</div>
     <EditarEmpresa key={clave} empresa={empresas.find(e => e.clave === clave)!} recargar={recargar} />
+    <Respaldos />
   </div>;
 }
 function EditarEmpresa({ empresa, recargar }: { empresa: Empresa; recargar: () => Promise<void> }) {

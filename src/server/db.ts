@@ -246,6 +246,35 @@ export function migrar(db: DB) {
     db.exec('PRAGMA foreign_keys = ON');
   }
 
+  // Importación de clientes desde Excel/CSV (con historial para poder deshacerla).
+  const columnasCliente = (db.prepare('PRAGMA table_info(clientes)').all() as { name: string }[]).map(c => c.name);
+  if (!columnasCliente.includes('clave')) {
+    transaccion(db, () => {
+      for (const campo of ['clave', 'condiciones', 'vendedor'])
+        db.exec(`ALTER TABLE clientes ADD COLUMN ${campo} TEXT NOT NULL DEFAULT ''`);
+      db.exec('ALTER TABLE clientes ADD COLUMN revisar INTEGER NOT NULL DEFAULT 0');
+    });
+  }
+  db.exec(`CREATE TABLE IF NOT EXISTS importaciones (
+      id INTEGER PRIMARY KEY,
+      empresa_id INTEGER NOT NULL REFERENCES empresas(id),
+      usuario_id INTEGER REFERENCES usuarios(id) ON DELETE SET NULL,
+      archivo TEXT NOT NULL,
+      respaldo TEXT NOT NULL DEFAULT '',
+      nuevos INTEGER NOT NULL DEFAULT 0,
+      completados INTEGER NOT NULL DEFAULT 0,
+      creado TEXT NOT NULL DEFAULT (datetime('now')),
+      deshecha TEXT
+    );
+    CREATE TABLE IF NOT EXISTS importacion_cambios (
+      importacion_id INTEGER NOT NULL REFERENCES importaciones(id) ON DELETE CASCADE,
+      cliente_id INTEGER NOT NULL,
+      accion TEXT NOT NULL CHECK (accion IN ('creado','completado')),
+      antes TEXT NOT NULL DEFAULT '{}',
+      despues TEXT NOT NULL DEFAULT '{}'
+    );
+    CREATE INDEX IF NOT EXISTS cliente_clave ON clientes(empresa_id, clave);`);
+
   db.exec(`UPDATE versiones SET atiende=COALESCE(json_extract(hoja,'$.atiende'),
     (SELECT atiende FROM cotizaciones WHERE id=versiones.cotizacion_id)) WHERE atiende IS NULL;`);
 }

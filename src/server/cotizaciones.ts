@@ -67,12 +67,12 @@ function evento(db: DB, cotId: number, tipo: string, mensaje: string, usuarioId:
 
 const CAMPOS_CLIENTE = `empresa_id AS empresaId, id, nombre, empresa_evento AS empresaEvento, telefono, correo, guardado,
   requiere_factura AS requiereFactura, rfc, razon_social AS razonSocial, regimen_fiscal AS regimenFiscal,
-  cp_fiscal AS cpFiscal, uso_cfdi AS usoCfdi, correo_facturacion AS correoFacturacion, notas`;
+  cp_fiscal AS cpFiscal, uso_cfdi AS usoCfdi, correo_facturacion AS correoFacturacion, notas, clave, condiciones, vendedor, revisar`;
 export function leerCliente(db: DB, id: number) {
   const c = db.prepare(`SELECT ${CAMPOS_CLIENTE} FROM clientes WHERE id = ?`).get(id) as
-    (ClienteEntrada & { id: number; empresaId: number; guardado: number; notas: string }) | undefined;
+    (ClienteEntrada & { id: number; empresaId: number; guardado: number; notas: string; revisar: number }) | undefined;
   if (!c) throw new ErrorNegocio('No encontramos ese cliente.', 404);
-  return { ...c, requiereFactura: !!c.requiereFactura };
+  return { ...c, requiereFactura: !!c.requiereFactura, revisar: !!c.revisar };
 }
 export function buscarTelefono(db: DB, tel: string, empresaId = 1) {
   const digitos = tel.replace(/\D/g, '');
@@ -84,14 +84,18 @@ export function buscarTelefono(db: DB, tel: string, empresaId = 1) {
 export function guardarFicha(db: DB, entrada: ClienteEntrada, id?: number, guardado = true, empresaId = 1) {
   const c = clienteSchema.parse(entrada);
   const valores = [c.nombre, c.empresaEvento, c.telefono, c.correo, Number(c.requiereFactura), c.rfc, c.razonSocial, c.regimenFiscal, c.cpFiscal, c.usoCfdi, c.correoFacturacion];
+  // Clave, condiciones y vendedor solo cambian cuando vienen en la solicitud (las cotizaciones no los mandan).
+  const extra = [c.clave ?? null, c.condiciones ?? null, c.vendedor ?? null];
   if (id) {
     leerCliente(db, id);
     db.prepare(`UPDATE clientes SET nombre=?, empresa_evento=?, telefono=?, correo=?, requiere_factura=?, rfc=?,
-      razon_social=?, regimen_fiscal=?, cp_fiscal=?, uso_cfdi=?, correo_facturacion=? WHERE id=?`).run(...valores, id);
+      razon_social=?, regimen_fiscal=?, cp_fiscal=?, uso_cfdi=?, correo_facturacion=?,
+      clave=COALESCE(?,clave), condiciones=COALESCE(?,condiciones), vendedor=COALESCE(?,vendedor) WHERE id=?`).run(...valores, ...extra, id);
     return id;
   }
   return Number(db.prepare(`INSERT INTO clientes (nombre,empresa_evento,telefono,correo,requiere_factura,rfc,
-    razon_social,regimen_fiscal,cp_fiscal,uso_cfdi,correo_facturacion,guardado,empresa_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(...valores, Number(guardado),empresaId).lastInsertRowid);
+    razon_social,regimen_fiscal,cp_fiscal,uso_cfdi,correo_facturacion,clave,condiciones,vendedor,guardado,empresa_id)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,COALESCE(?,''),COALESCE(?,''),COALESCE(?,''),?,?)`).run(...valores, ...extra, Number(guardado),empresaId).lastInsertRowid);
 }
 
 export function crearCotizacion(
@@ -461,17 +465,24 @@ export function resumen(db: DB, empresaId = 1) {
   return { porEstado, mes, cobradoMes, atencion, actividad };
 }
 
-export function listarClientes(db: DB, q = '', factura?: string, empresaId = 1) {
+export function listarClientes(db: DB, q = '', factura?: string, empresaId = 1, revisar?: string) {
   const like = normalizar(q);
+  // Teléfonos: "998 872 8615", "(998) 872-8615" o "+52 998…" encuentran al cliente guardado como +529988728615.
+  const digitos = q.replace(/\D/g, '');
+  const porTelefono = digitos.length >= 4 && digitos.length >= q.replace(/\s/g, '').length * 0.6 ? digitos : '\u0000';
   return db.prepare(`SELECT cl.id, cl.nombre, cl.empresa_evento AS empresaEvento, cl.telefono, cl.correo,
-    cl.requiere_factura AS requiereFactura, cl.rfc,
+    cl.requiere_factura AS requiereFactura, cl.rfc, cl.clave, cl.revisar,
     SUM(CASE WHEN c.estado='aprobada' THEN 1 ELSE 0 END) AS pedidos,
     COALESCE(SUM(CASE WHEN c.estado='aprobada' THEN c.total ELSE 0 END),0) AS comprado,
     MAX(CASE WHEN c.estado='aprobada' THEN c.actualizado END) AS ultimoPedido
     FROM clientes cl LEFT JOIN cotizaciones c ON c.cliente_id=cl.id
-    WHERE cl.empresa_id=? AND cl.guardado=1 AND (instr(normalizar(cl.nombre), ?) > 0 OR instr(normalizar(cl.empresa_evento), ?) > 0 OR instr(normalizar(cl.telefono), ?) > 0 OR instr(normalizar(cl.rfc), ?) > 0)
+    WHERE cl.empresa_id=? AND cl.guardado=1 AND (instr(normalizar(cl.nombre), ?) > 0 OR instr(normalizar(cl.empresa_evento), ?) > 0
+      OR instr(normalizar(cl.telefono), ?) > 0 OR instr(normalizar(cl.rfc), ?) > 0 OR instr(normalizar(cl.clave), ?) > 0
+      OR instr(normalizar(cl.correo), ?) > 0 OR instr(normalizar(cl.razon_social), ?) > 0
+      OR instr(substr('5252' || replace(replace(replace(replace(replace(cl.telefono,'+',''),' ',''),'-',''),'(',''),')',''), -12), ?) > 0)
     ${factura === 'si' ? 'AND cl.requiere_factura=1' : factura === 'no' ? 'AND cl.requiere_factura=0' : ''}
-    GROUP BY cl.id ORDER BY cl.nombre`).all(empresaId,like,like,like,like);
+    ${revisar === 'si' ? 'AND cl.revisar=1' : ''}
+    GROUP BY cl.id ORDER BY cl.nombre`).all(empresaId,like,like,like,like,like,like,like,porTelefono);
 }
 export function obtenerCliente2(db: DB, id: number) {
   return { ...leerCliente(db,id), cotizaciones: listarCotizaciones(db,{ clienteId:id,empresaId:leerCliente(db,id).empresaId }) };

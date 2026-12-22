@@ -127,6 +127,33 @@ una venta migrada puede mostrar saldo hasta que se registren sus pagos reales. L
 Las manuales pendientes quedan listas; sus hojas existentes se conservan y las versiones sin hoja se congelan
 con los datos disponibles al migrar. El nombre histórico se recupera de la hoja existente o del perfil del creador. Respalda el archivo SQLite antes de actualizar la instalación.
 
+### Importar clientes desde Excel o CSV
+
+En **Clientes → Importar Excel o CSV** (solo el dueño) se sube un `.xlsx` o `.csv` de la empresa activa.
+El archivo se lee en el navegador; al servidor solo llegan las filas y no se guarda una copia.
+
+1. **Prueba sin guardar**: muestra cuántos clientes son nuevos, cuántos ya estaban, cuántos se juntan
+   por duplicados y cuántos quedan por revisar, y a qué campo va cada columna.
+2. **Duplicados del archivo** (mismo RFC o mismo nombre): se elige cuál queda y cuáles se juntan.
+   La sugerencia deja juntos los registros, salvo los que traen clave y correo distintos (sucursales).
+3. **Importar**: antes de guardar, NEXUZ hace un respaldo automático. Cada importación se puede **deshacer**.
+
+Reglas de limpieza: teléfonos como WhatsApp México (`+52` y 10 dígitos), nombres con mayúscula inicial
+(respetando siglas y "SA de CV"), correos en minúsculas. **No se tira nada**: lo que no tiene campo propio
+(contactos, teléfono 2, extensiones, estatus, crédito, moneda, columnas desconocidas) y cada problema
+encontrado quedan en las **notas internas** del cliente. Los incompletos se importan marcados **Por revisar**
+(filtro en Clientes; en la ficha, botón *Ya lo revisé*).
+
+Los clientes que ya existen (misma clave, RFC y nombre, o mismo nombre) **no se borran ni se sobreescriben**;
+solo si el dueño marca la casilla se llenan sus campos vacíos. Por eso subir el mismo archivo dos veces no duplica a nadie.
+
+### Respaldos
+
+En **Empresas → Respaldos** el dueño puede **descargar un respaldo** (copia completa de la base en un archivo `.db`)
+y **regresar a un respaldo**: uno automático (se guardan los 20 más recientes en `/data/respaldos`) o uno descargado.
+Antes de restaurar, NEXUZ guarda el estado actual por si hay que volver. Las sesiones abiertas se conservan.
+El respaldo contiene datos personales: guárdalo en un lugar seguro y nunca en el repositorio.
+
 ## Correrlo en tu computadora
 
 Necesitas **Node 22.13 o más nuevo**.

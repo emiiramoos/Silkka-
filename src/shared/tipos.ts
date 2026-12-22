@@ -89,6 +89,10 @@ export const clienteSchema = fiscalSchema.extend({
   empresaEvento: z.string().trim().default(''),
   telefono: z.string().trim().default(''),
   correo: z.string().trim().default(''),
+  // Datos que vienen del sistema anterior (importación de Excel). Opcionales: si no llegan, no se tocan.
+  clave: z.string().trim().max(500).optional(),
+  condiciones: z.string().trim().max(200).optional(),
+  vendedor: z.string().trim().max(200).optional(),
 }).superRefine(validarFiscal);
 export type ClienteEntrada = z.infer<typeof clienteSchema>;
 export const nuevaCotizacionSchema = z.object({

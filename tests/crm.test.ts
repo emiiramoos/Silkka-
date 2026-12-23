@@ -6,7 +6,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { mkdtempSync, rmSync, readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { config, hojaHTML } from '../src/server/hoja.ts';
-import { crearCotizacion } from '../src/server/cotizaciones.ts';
+import { crearCotizacion, hojaDeVersion } from '../src/server/cotizaciones.ts';
 import { clienteSchema } from '../src/shared/tipos.ts';
 import { describe, expect, it, beforeEach, vi } from 'vitest';
 import { calcularTotales, aCentavos } from '../src/shared/calculo.ts';
@@ -659,9 +659,19 @@ describe('migración de la base anterior a NEXUZ', () => {
       const uid = crearUsuario(db, { nombre: 'Dueño', email: 'logo@ejemplo.mx', password: 'secreta123', rol: 'dueno' });
       const c = crearCotizacion(db, { empresa: 'pre', titulo: 'Logo', cliente: { nombre: 'Cliente' }, contenido: contenido() }, { id: uid, nombre: 'Dueño', email: 'logo@ejemplo.mx', rol: 'dueno' });
       const congelada = db.prepare('SELECT hoja FROM versiones WHERE cotizacion_id=?').get(c.id) as { hoja: string };
-      expect(JSON.parse(congelada.hoja).cfg.logo).toBe(logo);
+      // El logo se guarda una sola vez y la versión solo lo señala.
+      expect(JSON.parse(congelada.hoja).cfg.logo).toMatch(/^img:[0-9a-f]{64}$/);
+      crearCotizacion(db, { empresa: 'pre', titulo: 'Logo 2', cliente: { nombre: 'Cliente' }, contenido: contenido() }, { id: uid, nombre: 'Dueño', email: 'logo@ejemplo.mx', rol: 'dueno' });
+      expect(db.prepare('SELECT COUNT(*) AS n FROM imagenes').get()).toEqual({ n: 1 });
       editarEmpresa(db, 'pre', { ...datos, logo: '' });
       expect(db.prepare('SELECT hoja FROM versiones WHERE cotizacion_id=?').get(c.id)).toEqual(congelada);
+      // Aunque la empresa ya no tenga logo, la hoja vieja sale con el que tenía.
+      expect(hojaDeVersion(db, c.id, 1).cfg.logo).toBe(logo);
+      // Hojas antiguas con la imagen dentro se convierten al arrancar.
+      db.prepare('UPDATE versiones SET hoja=? WHERE cotizacion_id=?').run(JSON.stringify({ cfg: { logo }, atiende: 'x' }), c.id);
+      migrar(db);
+      expect(JSON.parse((db.prepare('SELECT hoja FROM versiones WHERE cotizacion_id=?').get(c.id) as { hoja: string }).hoja).cfg.logo).toMatch(/^img:/);
+      expect(hojaDeVersion(db, c.id, 1).cfg.logo).toBe(logo);
       expect(() => editarEmpresa(db, 'pre', { ...datos, logo: 'data:image/png;base64,' + Buffer.alloc(1024 * 1024 + 1).toString('base64') })).toThrow();
       expect(() => editarEmpresa(db, 'pre', { ...datos, logo: 'data:image/svg+xml;base64,PHN2Zz4=' })).toThrow();
       expect(() => editarEmpresa(db, 'pre', { ...datos, logo: '../../archivo.png' })).toThrow();

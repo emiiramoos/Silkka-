@@ -1,6 +1,6 @@
 import { empresa, acceso, configEmpresa, normalizar } from './empresas.ts';
 import type { DB } from './db.ts';
-import { siguienteFolio, transaccion } from './db.ts';
+import { siguienteFolio, transaccion, guardarImagen, leerImagen } from './db.ts';
 import { calcularTotales } from '../shared/calculo.ts';
 import type { ClienteEntrada, Contenido, Estado, Origen } from '../shared/tipos.ts';
 import { clienteSchema, pagoSchema, type PagoEntrada, type Envio } from '../shared/tipos.ts';
@@ -219,11 +219,17 @@ interface HojaCongelada {
 function requiereVistoBueno(db: DB, c: FilaCot) {
   return c.origen === 'whatsapp' || (db.prepare('SELECT rol FROM usuarios WHERE id=?').get(c.creado_por) as {rol:string} | undefined)?.rol === 'agente';
 }
+/** Copia de los datos de la empresa tal como están hoy; el logo se guarda aparte una sola vez. */
+function congelar(db: DB, empresaId: number, atiende: string) {
+  const cfg = configEmpresa(db, empresaId);
+  return JSON.stringify({ cfg: { ...cfg, logo: guardarImagen(db, cfg.logo) }, atiende } satisfies HojaCongelada);
+}
+const conImagen = (db: DB, cfg: ConfigHoja): ConfigHoja => ({ ...cfg, logo: leerImagen(db, cfg.logo) });
 function prepararVersion(db: DB, id: number) {
   const c = fila(db,id);
   if (requiereVistoBueno(db,c)) return;
   db.prepare('UPDATE versiones SET hoja=? WHERE cotizacion_id=? AND version=?')
-    .run(JSON.stringify({cfg:configEmpresa(db, c.empresa_id),atiende:c.atiende}),id,c.version);
+    .run(congelar(db,c.empresa_id,c.atiende),id,c.version);
   db.prepare("UPDATE cotizaciones SET envio='lista',version_aprobada=version WHERE id=?").run(id);
 }
 
@@ -278,8 +284,7 @@ export function aplicarAccion(db: DB, id: number, accion: Accion, version: numbe
       if (respuestaEnviada) evento(db,id,'version_aceptada',`Aceptó la versión ${origen}. Se restauró lo que recibió el cliente.`,usuario.id);
     }
     if (accion === 'visto_bueno') {
-      const congelada: HojaCongelada = { cfg: configEmpresa(db, c.empresa_id), atiende: c.atiende };
-      db.prepare('UPDATE versiones SET hoja=? WHERE cotizacion_id=? AND version=?').run(JSON.stringify(congelada),id,c.version);
+      db.prepare('UPDATE versiones SET hoja=? WHERE cotizacion_id=? AND version=?').run(congelar(db,c.empresa_id,c.atiende),id,c.version);
       db.prepare('UPDATE cotizaciones SET version_aprobada=? WHERE id=?').run(c.version,id);
     }
     if (accion === 'enviar') db.prepare('UPDATE cotizaciones SET version_enviada=? WHERE id=?').run(c.version,id);
@@ -319,7 +324,7 @@ export function hojaDeVersion(db: DB, id: number, v: number) {
       publicoGeneral: !!c.publico_general,
       titulo: c.titulo,
     },
-    cfg: congelada?.cfg ? { ...config(), ...congelada.cfg } : configEmpresa(db, c.empresa_id),
+    cfg: congelada?.cfg ? conImagen(db, { ...config(), ...congelada.cfg }) : configEmpresa(db, c.empresa_id),
   };
 }
 

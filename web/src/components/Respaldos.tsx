@@ -4,7 +4,7 @@ import { api } from '../api.ts';
 import { Boton, Campo, Tarjeta, claseInput, fechaCorta, useAviso, useCarga } from './ui.tsx';
 
 interface Respaldo { nombre: string; bytes: number; creado: string }
-const MOTIVO: Record<string, string> = { 'antes-de-importar': 'Antes de importar clientes', 'antes-de-restaurar': 'Antes de restaurar un respaldo' };
+const MOTIVO: Record<string, string> = { diario: 'Respaldo diario', 'antes-de-importar': 'Antes de importar clientes', 'antes-de-restaurar': 'Antes de restaurar un respaldo' };
 const motivo = (n: string) => Object.entries(MOTIVO).find(([k]) => n.startsWith('nexuz-' + k))?.[1] ?? 'Respaldo';
 
 /** Descargar un respaldo completo y regresar a uno anterior. Solo el dueño. */

@@ -3,6 +3,7 @@ import { serveStatic } from '@hono/node-server/serve-static';
 import { existsSync, readFileSync } from 'node:fs';
 import { abrirDB } from './db.ts';
 import { crearApp } from './app.ts';
+import { respaldoDiario } from './importar.ts';
 
 try {
   process.loadEnvFile?.('.env');
@@ -25,6 +26,18 @@ if (existsSync('dist/web/index.html')) {
   app.use('/*', serveStatic({ root: './dist/web' }));
   app.get('*', (c) => c.html(readFileSync('dist/web/index.html', 'utf8')));
 }
+
+// Respaldo automático diario (se revisa al arrancar y cada hora; guarda los últimos 14 días).
+const revisarRespaldo = () => {
+  try {
+    const ruta = respaldoDiario(db);
+    if (ruta) console.log(`Respaldo diario listo: ${ruta}`);
+  } catch (e) {
+    console.error('No se pudo sacar el respaldo diario:', e);
+  }
+};
+setTimeout(revisarRespaldo, 60_000).unref();
+setInterval(revisarRespaldo, 3600_000).unref();
 
 const port = Number(process.env.PORT || 3000);
 serve({ fetch: app.fetch, port }, () => console.log(`NEXUZ listo en http://localhost:${port}`));

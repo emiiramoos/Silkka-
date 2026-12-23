@@ -234,3 +234,26 @@ describe('cerrar sesión', () => {
     expect((await app.request('/api/yo', { headers: { cookie } })).status).toBe(401);
   });
 });
+
+describe('respaldo diario', () => {
+  it('saca uno al día y guarda solo los últimos 14', async () => {
+    const { respaldoDiario, listarRespaldos } = await import('../src/server/importar.ts');
+    const { mkdtempSync } = await import('node:fs');
+    const { tmpdir } = await import('node:os');
+    const { join } = await import('node:path');
+    process.env.RESPALDOS_DIR = mkdtempSync(join(tmpdir(), 'diario-'));
+    try {
+      const db = abrirDB(':memory:');
+      expect(respaldoDiario(db)).toBeTruthy();
+      expect(respaldoDiario(db)).toBeNull(); // ya hay uno de hoy
+      const { utimesSync } = await import('node:fs');
+      for (let i = 0; i < 16; i++) {
+        for (const r of listarRespaldos(db)) { const t = new Date(Date.parse(r.creado) - 86400_000); utimesSync(join(process.env.RESPALDOS_DIR!, r.nombre), t, t); }
+        expect(respaldoDiario(db)).toBeTruthy();
+      }
+      expect(listarRespaldos(db).filter(r => r.nombre.startsWith('nexuz-diario-'))).toHaveLength(14);
+    } finally {
+      delete process.env.RESPALDOS_DIR;
+    }
+  });
+});

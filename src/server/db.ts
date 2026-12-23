@@ -1,5 +1,6 @@
 import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { TERMINOS_PRE, TERMINOS_PRE_ANTERIOR } from './pre.ts';
 import { config } from './hoja.ts';
 import { normalizar, coincideFolio } from '../shared/busqueda.ts';
@@ -293,6 +294,31 @@ export function migrar(db: DB) {
 
   db.exec(`UPDATE versiones SET atiende=COALESCE(json_extract(hoja,'$.atiende'),
     (SELECT atiende FROM cotizaciones WHERE id=versiones.cotizacion_id)) WHERE atiende IS NULL;`);
+
+  // Imágenes (logos) de las hojas congeladas: cada una se guarda una sola vez y las versiones solo la señalan.
+  db.exec(`CREATE TABLE IF NOT EXISTS imagenes (hash TEXT PRIMARY KEY, datos TEXT NOT NULL);`);
+  const conLogo = db.prepare(`SELECT cotizacion_id, version, hoja FROM versiones WHERE json_extract(hoja,'$.cfg.logo') LIKE 'data:%'`).all() as { cotizacion_id: number; version: number; hoja: string }[];
+  if (conLogo.length) transaccion(db, () => {
+    const poner = db.prepare('UPDATE versiones SET hoja=? WHERE cotizacion_id=? AND version=?');
+    for (const v of conLogo) {
+      const h = JSON.parse(v.hoja) as { cfg: { logo: string } };
+      h.cfg.logo = guardarImagen(db, h.cfg.logo);
+      poner.run(JSON.stringify(h), v.cotizacion_id, v.version);
+    }
+  });
+}
+
+/** Guarda una imagen (data:…) una sola vez y regresa su referencia "img:<huella>". Lo demás se regresa igual. */
+export function guardarImagen(db: DB, valor: string) {
+  if (!valor.startsWith('data:')) return valor;
+  const hash = createHash('sha256').update(valor).digest('hex');
+  db.prepare('INSERT OR IGNORE INTO imagenes (hash, datos) VALUES (?, ?)').run(hash, valor);
+  return `img:${hash}`;
+}
+/** Convierte una referencia "img:<huella>" de vuelta en la imagen. */
+export function leerImagen(db: DB, valor: string) {
+  if (!valor.startsWith('img:')) return valor;
+  return (db.prepare('SELECT datos FROM imagenes WHERE hash=?').get(valor.slice(4)) as { datos: string } | undefined)?.datos ?? '';
 }
 
 /** Ejecuta fn dentro de una transacción. */

@@ -150,7 +150,12 @@ solo si el dueño marca la casilla se llenan sus campos vacíos. Por eso subir e
 ### Respaldos
 
 En **Empresas → Respaldos** el dueño puede **descargar un respaldo** (copia completa de la base en un archivo `.db`)
-y **regresar a un respaldo**: uno automático (se guardan los 20 más recientes en `/data/respaldos`) o uno descargado.
+y **regresar a un respaldo**: uno automático o uno descargado. Los automáticos viven en `/data/respaldos`:
+uno **diario** (se guardan los últimos 14 días) y uno antes de cada importación o restauración (los 20 más recientes).
+
+Cada cotización guarda una copia de los datos de la empresa tal como estaban al guardarla o al darle visto bueno,
+así su PDF sale igual aunque después cambien el logo, el banco o las condiciones. Los logos se guardan una sola vez
+(tabla `imagenes`) y las cotizaciones solo los señalan, para no repetir la imagen en cada una.
 Antes de restaurar, NEXUZ guarda el estado actual por si hay que volver. Las sesiones abiertas se conservan.
 El respaldo contiene datos personales: guárdalo en un lugar seguro y nunca en el repositorio.
 

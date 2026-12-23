@@ -144,10 +144,19 @@ const sello = () => new Date().toISOString().slice(0, 16).replace(/[-:]/g, '').r
 export function crearRespaldo(db: DB, motivo: string) {
   const ruta = join(carpetaRespaldos(db), `nexuz-${motivo}-${sello()}-${randomUUID().slice(0, 4)}.db`);
   db.prepare('VACUUM INTO ?').run(ruta);
-  // Se guardan los 20 respaldos automáticos más recientes.
-  const viejos = listarRespaldos(db).slice(20);
+  // Se guardan los 14 respaldos diarios más recientes y los 20 más recientes de los demás.
+  const todos = listarRespaldos(db);
+  const viejos = [...todos.filter(r => esDiario(r.nombre)).slice(DIARIOS), ...todos.filter(r => !esDiario(r.nombre)).slice(20)];
   for (const r of viejos) rmSync(join(carpetaRespaldos(db), r.nombre), { force: true });
   return ruta;
+}
+const DIARIOS = 14;
+const esDiario = (nombre: string) => nombre.startsWith('nexuz-diario-');
+/** Saca el respaldo del día si en las últimas 20 horas no se ha sacado uno. Regresa la ruta o null. */
+export function respaldoDiario(db: DB, ahora = Date.now()) {
+  const ultimo = listarRespaldos(db).find(r => esDiario(r.nombre));
+  if (ultimo && ahora - Date.parse(ultimo.creado) < 20 * 3600_000) return null;
+  return crearRespaldo(db, 'diario');
 }
 export function listarRespaldos(db: DB) {
   const carpeta = carpetaRespaldos(db);

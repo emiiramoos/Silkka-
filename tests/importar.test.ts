@@ -220,3 +220,17 @@ describe('dónde se guarda la base', () => {
     expect(sinDiscoPermanente({})).toBe(false);
   });
 });
+
+describe('cerrar sesión', () => {
+  it('cierra la sesión como lo hace el botón de la app', async () => {
+    reiniciarLimites();
+    process.env.CLAVE_INSTALACION = 'clave-instalacion';
+    const db = abrirDB(':memory:');
+    const app = crearApp(db);
+    const r = await app.request('/api/configurar', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ nombre: 'D', email: 'd@x.mx', password: 'secreta123', clave: 'clave-instalacion' }) });
+    const cookie = r.headers.get('set-cookie')!.split(';')[0]!;
+    const salir = await app.request('/api/salir', { method: 'POST', headers: { cookie, 'content-type': 'application/json' }, body: '{}' });
+    expect(salir.status).toBe(200);
+    expect((await app.request('/api/yo', { headers: { cookie } })).status).toBe(401);
+  });
+});

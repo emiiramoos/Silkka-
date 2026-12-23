@@ -26,8 +26,9 @@ export function Marco({ children }: { children: ReactNode }) {
   useEffect(() => { setPanel(null); }, [pathname]);
   // "Cotizaciones" no se marca cuando estás creando una nueva
   const activo = (a: string, isActive: boolean) => isActive && !(a === '/cotizaciones' && pathname === `/${empresa.clave}/cotizaciones/nueva`);
+  // Se manda como JSON (el servidor rechaza acciones sin ese formato) y, pase lo que pase, se vuelve a la entrada.
   const salir = async () => {
-    await api('/salir', { metodo: 'POST' });
+    try { await api('/salir', { body: {} }); } catch { /* la sesión ya pudo haber terminado */ }
     location.href = '/';
   };
   return (

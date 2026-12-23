@@ -121,7 +121,7 @@ export function crearApp(db: DB) {
   app.post('/api/salir', (c) => {
     const tk = getCookie(c, COOKIE);
     if (tk) auth.cerrarSesion(db, tk);
-    deleteCookie(c, COOKIE, { path: '/' });
+    deleteCookie(c, COOKIE, { path: '/', secure: cookieSegura(c) });
     return c.json({ ok: true });
   });
 
@@ -280,7 +280,7 @@ export function crearApp(db: DB) {
   app.post('/api/yo/password', async (c) => {
     const { password } = z.object({ password: z.string() }).parse(await c.req.json());
     auth.cambiarPassword(db, c.get('usuario').id, password);
-    deleteCookie(c, COOKIE, { path: '/' });
+    deleteCookie(c, COOKIE, { path: '/', secure: cookieSegura(c) });
     return c.json({ ok: true });
   });
 

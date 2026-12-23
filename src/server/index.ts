@@ -15,6 +15,13 @@ const app = crearApp(db);
 
 // Pantallas del CRM (ya compiladas con `npm run build`)
 if (existsSync('dist/web/index.html')) {
+  // La página siempre se pide fresca (así cada actualización se ve al instante);
+  // los archivos con huella (/assets/…) sí se guardan en el navegador.
+  app.use('/*', async (c, next) => {
+    await next();
+    if ((c.res.headers.get('content-type') ?? '').includes('text/html')) c.res.headers.set('Cache-Control', 'no-cache');
+    else if (c.req.path.startsWith('/assets/')) c.res.headers.set('Cache-Control', 'public, max-age=31536000, immutable');
+  });
   app.use('/*', serveStatic({ root: './dist/web' }));
   app.get('*', (c) => c.html(readFileSync('dist/web/index.html', 'utf8')));
 }
